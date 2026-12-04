@@ -5,6 +5,7 @@
 var _factureFromDevis = null; // devis source quand on convertit
 var _factureEdit      = null; // index facture en édition
 var _factureView      = 'list';
+var _isAcompteMode    = false; // true quand on crée une facture d'acompte
 
 // ─── STORAGE ───
 function getAllFactures() {
@@ -18,6 +19,12 @@ function genFactureNumero() {
   var all  = getAllFactures();
   var seq  = all.filter(function(f) { return f.numero_facture && f.numero_facture.startsWith('F' + year + '-'); }).length + 1;
   return 'F' + year + '-' + String(seq).padStart(3, '0');
+}
+function genFactureAcompteNumero() {
+  var year = new Date().getFullYear();
+  var all  = getAllFactures();
+  var seq  = all.filter(function(f) { return f.numero_facture && f.numero_facture.startsWith('FA' + year + '-'); }).length + 1;
+  return 'FA' + year + '-' + String(seq).padStart(3, '0');
 }
 
 // ─── ÉCRAN FACTURE ───
@@ -33,8 +40,14 @@ function closeFacture() {
 function renderFactureScreen(view) {
   _factureView = view || _factureView;
   var body = document.getElementById('facture-body');
-  if (_factureView === 'form') renderFactureForm(body);
-  else                         renderFactureList(body);
+  if (_factureView === 'form') {
+    var src = _factureEdit !== null ? getAllFactures()[_factureEdit] : null;
+    if (_isAcompteMode || (src && src.type_facture === 'acompte')) renderFactureAcompteForm(body);
+    else renderFactureForm(body);
+  } else {
+    _isAcompteMode = false;
+    renderFactureList(body);
+  }
 }
 
 var _factureFilter = '';
@@ -58,9 +71,14 @@ function renderFactureList(body) {
   }
 
   body.innerHTML = `
-    <button onclick="_factureEdit=null;_factureFromDevis=null;renderFactureScreen('form')" style="width:100%;padding:14px;border-radius:12px;border:none;background:linear-gradient(135deg,#1B4332,#2D6A4F);color:#fff;font-size:15px;font-weight:700;cursor:pointer;font-family:inherit;margin-bottom:12px">
-      ➕ Nouvelle facture
-    </button>
+    <div style="display:flex;gap:8px;margin-bottom:12px">
+      <button onclick="_factureEdit=null;_factureFromDevis=null;_isAcompteMode=false;renderFactureScreen('form')" style="flex:1;padding:14px;border-radius:12px;border:none;background:linear-gradient(135deg,#1B4332,#2D6A4F);color:#fff;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit">
+        ➕ Nouvelle facture
+      </button>
+      <button onclick="_factureEdit=null;_factureFromDevis=null;_isAcompteMode=true;renderFactureScreen('form')" style="flex:1;padding:14px;border-radius:12px;border:2px dashed #0891B2;background:#F0F9FF;color:#0C4A6E;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit">
+        💳 Acompte
+      </button>
+    </div>
     <input type="text" data-search="1" placeholder="🔍 Rechercher un client, un N° de facture..." value="${_factureFilter.replace(/"/g,'&quot;')}" style="width:100%;padding:10px 12px;border-radius:10px;border:1.5px solid #E2E5F0;font-size:13px;font-family:inherit;outline:none;box-sizing:border-box;margin-bottom:10px"/>
     <div style="font-size:12px;color:#6B7280;margin-bottom:12px;font-weight:600">${sorted.length} facture${sorted.length>1?'s':''} ${sorted.length !== list.length ? 'trouvée' + (sorted.length>1?'s':'') + ' sur ' + list.length : 'enregistrée' + (list.length>1?'s':'')}</div>
     ${sorted.length === 0 ? '<div style="text-align:center;padding:40px;color:#6B7280">Aucune facture créée</div>' : ''}
@@ -72,7 +90,7 @@ function renderFactureList(body) {
           <div class="devis-card-accent" style="background:#1B4332"></div>
           <div style="padding-left:12px">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
-              <div class="devis-card-title">${f.numero_facture}</div>
+              <div style="display:flex;align-items:center;gap:6px"><div class="devis-card-title">${f.numero_facture}</div>${f.type_facture==='acompte'?'<span style="font-size:10px;font-weight:800;background:#0891B2;color:#fff;border-radius:20px;padding:2px 8px;letter-spacing:.5px;white-space:nowrap">ACOMPTE</span>':''}</div>
               <span class="statut-badge ${cls}">${f.statut||'Facturé'}</span>
             </div>
             <div class="devis-card-sub">👤 ${f.client_societe ? f.client_societe+' — ' : ''}${f.client_prenom||''} ${f.client_nom||''}</div>
@@ -387,4 +405,218 @@ function supprimerFacture() {
   saveAllFactures(list);
   _factureEdit = null;
   renderFactureScreen('list');
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// FACTURES D'ACOMPTE — FA2026-xxx
+// ═══════════════════════════════════════════════════════════════════════════
+
+function renderFactureAcompteForm(body) {
+  var src   = _factureEdit !== null ? getAllFactures()[_factureEdit] : {};
+  var p     = getCompanyProfile();
+  var today = new Date().toISOString().split('T')[0];
+  var statuts = ['Facturé','Payé','Annulé'];
+
+  var pctAcompte    = src.pct_acompte    || 0;
+  var montantDevis  = parseFloat(src.montant_devis_ht  || 0);
+  var montantAcompte= parseFloat(src.montant_acompte_ht|| 0);
+
+  body.innerHTML =
+    '<button onclick="typeof _factureBackCallback===\'function\'?_factureBackCallback():(renderFactureScreen(\'list\'),_factureFromDevis=null)" style="display:flex;align-items:center;gap:6px;background:none;border:none;color:#1B4332;font-weight:700;font-size:14px;cursor:pointer;margin-bottom:16px;font-family:inherit">← Retour</button>'
+    +'<div style="background:linear-gradient(135deg,#0891B2,#0E7490);border-radius:12px;padding:14px 16px;margin-bottom:16px;color:#fff">'
+    +'<div style="font-size:15px;font-weight:800">💳 Facture d\'acompte</div>'
+    +'<div style="font-size:11px;opacity:0.85;margin-top:3px">Numérotée FA' + new Date().getFullYear() + '-xxx — distincte des factures finales</div>'
+    +'</div>'
+    +'<div class="devis-section"><div class="devis-section-title" style="color:#1B4332">📋 Informations</div>'
+    +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">'
+    +'<div class="devis-field"><label class="devis-label">N° Facture acompte</label><input class="devis-input" id="fa-numero" type="text" value="'+(src.numero_facture||genFactureAcompteNumero())+'" readonly style="background:#F5F6FA;color:#6B7280"/></div>'
+    +'<div class="devis-field"><label class="devis-label">Date</label><input class="devis-input" id="fa-date" type="date" value="'+(src.date_facture||today)+'"/></div>'
+    +'<div class="devis-field"><label class="devis-label">Statut</label><select class="devis-select" id="fa-statut">'+statuts.map(function(s){return '<option '+((src.statut||'Facturé')===s?'selected':'')+'>'+s+'</option>';}).join('')+'</select></div>'
+    +'<div class="devis-field"><label class="devis-label">Réf. devis (optionnel)</label><input class="devis-input" id="fa-devis-ref" type="text" value="'+((src.numero||'').replace(/"/g,'&quot;'))+'" placeholder="D2026-xxx"/></div>'
+    +'</div></div>'
+    +'<div class="devis-section"><div class="devis-section-title" style="color:#1B4332">📝 Objet de la mission</div>'
+    +'<input class="devis-input" id="fa-intitule" type="text" value="'+((src.intitule_mission||'').replace(/"/g,'&quot;'))+'" placeholder="Ex : Diagnostics immobiliers — 12 rue des Fleurs"/>'
+    +'</div>'
+    +'<div class="devis-section"><div class="devis-section-title" style="color:#1B4332">👤 Client</div>'
+    +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">'
+    +'<div class="devis-field" style="grid-column:1/-1"><label class="devis-label">Société (optionnel)</label><input class="devis-input" id="fa-societe" type="text" value="'+((src.client_societe||'').replace(/"/g,'&quot;'))+'"/></div>'
+    +'<div class="devis-field"><label class="devis-label">Nom *</label><input class="devis-input" id="fa-nom" type="text" value="'+((src.client_nom||'').replace(/"/g,'&quot;'))+'"/></div>'
+    +'<div class="devis-field"><label class="devis-label">Prénom</label><input class="devis-input" id="fa-prenom" type="text" value="'+((src.client_prenom||'').replace(/"/g,'&quot;'))+'"/></div>'
+    +'<div class="devis-field"><label class="devis-label">Téléphone</label><input class="devis-input" id="fa-tel" type="tel" value="'+((src.client_tel||'').replace(/"/g,'&quot;'))+'"/></div>'
+    +'<div class="devis-field"><label class="devis-label">Email</label><input class="devis-input" id="fa-email" type="email" value="'+((src.client_email||'').replace(/"/g,'&quot;'))+'"/></div>'
+    +'<div class="devis-field" style="grid-column:1/-1"><label class="devis-label">📍 Adresse du bien</label><input class="devis-input" id="fa-adresse" type="text" value="'+((src.bien_adresse||'').replace(/"/g,'&quot;'))+'" placeholder="12 rue des Acacias, 75001 Paris"/></div>'
+    +'</div></div>'
+    +'<div class="devis-section"><div class="devis-section-title" style="color:#1B4332">💰 Montant de l\'acompte</div>'
+    +'<div class="devis-field" style="margin-bottom:12px"><label class="devis-label">Montant total HT du devis (€)</label>'
+    +'<input class="devis-input" id="fa-montant-devis" type="number" min="0" step="0.01" value="'+montantDevis.toFixed(2)+'" oninput="updateAcompteTotal()" placeholder="Ex : 450.00"/></div>'
+    +'<div style="margin-bottom:12px"><div class="devis-label" style="margin-bottom:8px">Pourcentage d\'acompte</div>'
+    +'<div style="display:flex;gap:8px;flex-wrap:wrap">'
+    +'<button id="fa-pct-30" onclick="setAcomptePct(30)" style="flex:1;padding:12px 8px;border-radius:10px;border:2px solid '+(pctAcompte===30?'#0891B2':'#E2E5F0')+';background:'+(pctAcompte===30?'#E0F2FE':'#fff')+';color:'+(pctAcompte===30?'#0E7490':'#374151')+';font-size:14px;font-weight:700;cursor:pointer;font-family:inherit">30%</button>'
+    +'<button id="fa-pct-50" onclick="setAcomptePct(50)" style="flex:1;padding:12px 8px;border-radius:10px;border:2px solid '+(pctAcompte===50?'#0891B2':'#E2E5F0')+';background:'+(pctAcompte===50?'#E0F2FE':'#fff')+';color:'+(pctAcompte===50?'#0E7490':'#374151')+';font-size:14px;font-weight:700;cursor:pointer;font-family:inherit">50%</button>'
+    +'<button id="fa-pct-0" onclick="setAcomptePct(0)" style="flex:1;padding:12px 8px;border-radius:10px;border:2px solid '+(pctAcompte===0?'#0891B2':'#E2E5F0')+';background:'+(pctAcompte===0?'#E0F2FE':'#fff')+';color:'+(pctAcompte===0?'#0E7490':'#374151')+';font-size:14px;font-weight:700;cursor:pointer;font-family:inherit">Libre</button>'
+    +'</div>'
+    +'<input type="hidden" id="fa-pct-value" value="'+pctAcompte+'"/>'
+    +'</div>'
+    +'<div class="devis-field" style="margin-bottom:12px"><label class="devis-label">Montant de l\'acompte HT (€)</label>'
+    +'<input class="devis-input" id="fa-montant-acompte" type="number" min="0" step="0.01" value="'+montantAcompte.toFixed(2)+'" oninput="_faLockLibre()" placeholder="Calculé automatiquement ou saisi librement"/></div>'
+    +'<div style="background:#F0F9FF;border:1.5px solid #BAE6FD;border-radius:10px;padding:12px 14px">'
+    +'<div style="display:flex;justify-content:space-between;margin-bottom:6px"><span style="font-size:12px;color:#6B7280">Montant acompte HT</span><span id="fa-display-acompte" style="font-size:13px;font-weight:700;color:#0891B2">'+montantAcompte.toFixed(2)+' €</span></div>'
+    +'<div style="display:flex;justify-content:space-between"><span style="font-size:12px;color:#6B7280">Solde restant HT</span><span id="fa-display-solde" style="font-size:13px;font-weight:700;color:#059669">'+Math.max(0, montantDevis - montantAcompte).toFixed(2)+' €</span></div>'
+    +'</div></div>'
+    +'<button class="facture-btn-primary" onclick="saveFactureAcompteForm()">💾 Enregistrer la facture d\'acompte</button>'
+    +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">'
+    +'<button onclick="if(_factureEdit!==null&&getAllFactures()[_factureEdit])genererPDFFactureAcompte(getAllFactures()[_factureEdit])" style="padding:12px;border-radius:10px;border:2px solid #059669;background:#fff;color:#059669;font-size:13px;font-weight:700;font-family:inherit;cursor:'+(_factureEdit===null?'not-allowed':'pointer')+';opacity:'+(_factureEdit===null?.4:1)+'" '+(_factureEdit===null?'disabled':'')+'>📄 Générer PDF</button>'
+    +'<button onclick="if(_factureEdit!==null&&getAllFactures()[_factureEdit])envoyerMailFactureAcompte(getAllFactures()[_factureEdit])" style="padding:12px;border-radius:10px;border:2px solid #0891B2;background:#fff;color:#0891B2;font-size:13px;font-weight:700;font-family:inherit;cursor:'+(_factureEdit===null?'not-allowed':'pointer')+';opacity:'+(_factureEdit===null?.4:1)+'" '+(_factureEdit===null?'disabled':'')+'>✉️ Envoyer mail</button>'
+    +'</div>'
+    +(_factureEdit !== null ? '<button onclick="supprimerFactureAcompte()" style="width:100%;padding:11px;border-radius:10px;border:1.5px solid #FCA5A5;background:#fff;color:#EF4444;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;margin-top:4px">🗑️ Supprimer</button>' : '');
+}
+
+function setAcomptePct(pct) {
+  document.getElementById('fa-pct-value').value = pct;
+  ['30','50','0'].forEach(function(v) {
+    var btn = document.getElementById('fa-pct-'+v);
+    if (!btn) return;
+    var active = (parseInt(v) === pct);
+    btn.style.borderColor = active ? '#0891B2' : '#E2E5F0';
+    btn.style.background  = active ? '#E0F2FE' : '#fff';
+    btn.style.color       = active ? '#0E7490' : '#374151';
+  });
+  if (pct > 0) {
+    var montant = parseFloat(document.getElementById('fa-montant-devis')?.value) || 0;
+    var acompte = +(montant * pct / 100).toFixed(2);
+    var el = document.getElementById('fa-montant-acompte');
+    if (el) el.value = acompte.toFixed(2);
+    _faUpdateDisplays(montant, acompte);
+  }
+}
+
+function _faLockLibre() {
+  // Quand l'utilisateur saisit manuellement, passer en mode "Libre"
+  document.getElementById('fa-pct-value').value = 0;
+  setAcomptePct(0); // highlight Libre
+  var montantDevis  = parseFloat(document.getElementById('fa-montant-devis')?.value)  || 0;
+  var montantAcomp  = parseFloat(document.getElementById('fa-montant-acompte')?.value)|| 0;
+  _faUpdateDisplays(montantDevis, montantAcomp);
+}
+
+function updateAcompteTotal() {
+  var pct    = parseInt(document.getElementById('fa-pct-value')?.value) || 0;
+  var montant= parseFloat(document.getElementById('fa-montant-devis')?.value) || 0;
+  var acompte= pct > 0 ? +(montant * pct / 100).toFixed(2) : (parseFloat(document.getElementById('fa-montant-acompte')?.value)||0);
+  if (pct > 0) {
+    var el = document.getElementById('fa-montant-acompte');
+    if (el) el.value = acompte.toFixed(2);
+  }
+  _faUpdateDisplays(montant, acompte);
+}
+
+function _faUpdateDisplays(montantDevis, montantAcompte) {
+  var da = document.getElementById('fa-display-acompte');
+  var ds = document.getElementById('fa-display-solde');
+  if (da) da.textContent = montantAcompte.toFixed(2)+' €';
+  if (ds) ds.textContent = Math.max(0, montantDevis - montantAcompte).toFixed(2)+' €';
+}
+
+function saveFactureAcompteForm() {
+  var nom = (document.getElementById('fa-nom')?.value||'').trim();
+  var soc = (document.getElementById('fa-societe')?.value||'').trim();
+  if (!nom && !soc) { alert('Renseigne au moins le nom du client.'); return; }
+  var montantDevis  = parseFloat(document.getElementById('fa-montant-devis')?.value)  || 0;
+  var montantAcompte= parseFloat(document.getElementById('fa-montant-acompte')?.value)|| 0;
+  var pctAcompte    = parseInt(document.getElementById('fa-pct-value')?.value)         || 0;
+  var p = getCompanyProfile();
+  var data = {
+    type_facture:      'acompte',
+    numero_facture:    document.getElementById('fa-numero')?.value     || '',
+    date_facture:      document.getElementById('fa-date')?.value       || '',
+    statut:            document.getElementById('fa-statut')?.value     || 'Facturé',
+    numero:            document.getElementById('fa-devis-ref')?.value  || '',
+    intitule_mission:  document.getElementById('fa-intitule')?.value   || '',
+    client_societe:    document.getElementById('fa-societe')?.value    || '',
+    client_nom:        document.getElementById('fa-nom')?.value        || '',
+    client_prenom:     document.getElementById('fa-prenom')?.value     || '',
+    client_tel:        document.getElementById('fa-tel')?.value        || '',
+    client_email:      document.getElementById('fa-email')?.value      || '',
+    bien_adresse:      document.getElementById('fa-adresse')?.value    || '',
+    pct_acompte:       pctAcompte,
+    montant_devis_ht:  montantDevis,
+    montant_acompte_ht:montantAcompte,
+    solde_restant_ht:  Math.max(0, montantDevis - montantAcompte),
+    total_ht:          montantAcompte,
+    total_ttc:         montantAcompte * (1 + (p.taux_tva || 20) / 100),
+    taux_tva:          p.taux_tva || 20,
+    savedAt:           new Date().toISOString()
+  };
+  var list = getAllFactures();
+  if (_factureEdit !== null) list[_factureEdit] = data;
+  else { list.push(data); _factureEdit = list.length - 1; }
+  saveAllFactures(list);
+  _isAcompteMode = false;
+  var btn = document.querySelector('.facture-btn-primary');
+  if (btn) { btn.textContent = '✅ Enregistrée !'; btn.style.background = '#22C55E'; }
+  setTimeout(function() { renderFactureScreen('form'); }, 1200);
+}
+
+function supprimerFactureAcompte() {
+  if (!confirm('Supprimer cette facture d\'acompte ?')) return;
+  var list = getAllFactures();
+  list.splice(_factureEdit, 1);
+  saveAllFactures(list);
+  _factureEdit = null;
+  renderFactureScreen('list');
+}
+
+// ─── Envoi mail facture d'acompte ───
+function envoyerMailFactureAcompte(facture) {
+  if (!facture) { alert('Facture introuvable.'); return; }
+  if (!facture.client_email) { alert('Renseigne l\'email du client avant d\'envoyer.'); return; }
+  var btn = document.querySelector('[onclick*="envoyerMailFactureAcompte"]');
+  if (btn) { btn.textContent = '⏳ Envoi...'; btn.disabled = true; }
+  var pdfResult = genererPDFFactureAcompte(facture, true);
+  if (!pdfResult || !pdfResult.blob) {
+    if (btn) { btn.textContent = '✉️ Envoyer mail'; btn.disabled = false; }
+    alert('Erreur génération PDF.'); return;
+  }
+  var reader = new FileReader();
+  reader.onload = function(e) {
+    var p = getCompanyProfile();
+    var societe = p.nom_societe || 'Coup 2 Pouce';
+    var pctLabel = facture.pct_acompte > 0 ? 'Acompte ' + facture.pct_acompte + '%' : 'Acompte';
+    fetch('/.netlify/functions/send-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        to:          facture.client_email,
+        subject:     pctLabel + ' — Facture N° ' + facture.numero_facture + ' — ' + (facture.bien_adresse||''),
+        html:        '<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto">'
+                   + '<div style="background:linear-gradient(135deg,#0891B2,#0E7490);padding:24px;border-radius:12px 12px 0 0"><h1 style="color:#fff;margin:0;font-size:20px">'+societe+'</h1></div>'
+                   + '<div style="padding:24px;border:1px solid #E5E7EB;border-top:none;background:#fff">'
+                   + '<p>Bonjour <strong>'+(facture.client_prenom||'')+' '+(facture.client_nom||facture.client_societe||'')+'</strong>,</p>'
+                   + '<p>Veuillez trouver ci-joint votre facture d\'acompte <strong>N° '+facture.numero_facture+'</strong>.</p>'
+                   + '<div style="background:#F0F9FF;border-radius:8px;padding:14px;margin:16px 0">'
+                   + '<div style="font-size:13px;color:#0E7490;font-weight:700">'+pctLabel+'</div>'
+                   + '<div style="font-size:22px;font-weight:800;color:#0891B2;margin-top:4px">'+parseFloat(facture.montant_acompte_ht||0).toFixed(2)+' € HT</div>'
+                   + (facture.solde_restant_ht > 0 ? '<div style="font-size:12px;color:#6B7280;margin-top:8px">Solde restant : '+parseFloat(facture.solde_restant_ht).toFixed(2)+' € HT</div>' : '')
+                   + '</div>'
+                   + '<p>Cordialement,<br><strong>'+(p.nom_responsable||societe)+'</strong></p>'
+                   + '</div></div>',
+        attachments: [{ filename: pdfResult.filename, content: e.target.result.split(',')[1] }],
+        fromName:    societe,
+        fromEmail:   'noreply@coup2pouce-pro.fr',
+        replyTo:     p.email || '',
+        cc:          p.email || localStorage.getItem('fb_email') || ''
+      })
+    })
+    .then(function(r) { return r.json(); })
+    .then(function(data) {
+      if (btn) { btn.textContent = '✉️ Envoyer mail'; btn.disabled = false; }
+      if (data.success || data.id) alert('✅ Facture d\'acompte envoyée à '+facture.client_email+' !');
+      else alert('⚠️ Erreur : '+(data.error||JSON.stringify(data)));
+    })
+    .catch(function(err) {
+      if (btn) { btn.textContent = '✉️ Envoyer mail'; btn.disabled = false; }
+      alert('❌ Erreur : '+err.message);
+    });
+  };
+  reader.readAsDataURL(pdfResult.blob);
 }
