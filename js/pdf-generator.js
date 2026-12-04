@@ -1004,3 +1004,274 @@ function genererPDFDevisSpecial(devis, returnBlob, opts) {
   doc.save(filename);
   return null;
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// PDF DEVIS LIBRE / PERSONNALISÉ
+// ═══════════════════════════════════════════════════════════════════════════
+function genererPDFDevisLibre(devis, returnBlob, opts) {
+  opts = opts || {};
+  var jsPDF = window.jspdf ? window.jspdf.jsPDF : window.jsPDF;
+  if (!jsPDF) { alert('jsPDF non chargé.'); return; }
+
+  var doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  var p   = _pdfNormalizeProfile(getCompanyProfile());
+  if (opts.compressedLogo) { p = Object.assign({}, p); p.logo = opts.compressedLogo; }
+  else if (opts.skipLogo)  { p = Object.assign({}, p); delete p.logo; }
+
+  var _tplCfg = PDF_TEMPLATES[p.pdf_template || 'standard'] || PDF_TEMPLATES.standard;
+  var _tplBg  = _tplCfg.bg || [240,240,240];
+  var _tplFg  = _tplCfg.fg;
+
+  // ── En-tête ──
+  _pdfRenderHeader(doc, p.pdf_template || 'standard', p, 'DEVIS PERSONNALISÉ',
+    devis.numero || '',
+    new Date(devis.date || Date.now()).toLocaleDateString('fr-FR'),
+    'Valable 30 jours');
+  var y = 50;
+
+  // ── Client ──
+  pdfRect(doc, 120, y, 75, 38, [245, 247, 250]);
+  pdfText(doc, 'CLIENT', 122, y + 6, {bold:true, size:9, color:[107,114,128]});
+  if (devis.client_societe) {
+    pdfText(doc, devis.client_societe, 122, y + 13, {bold:true, size:10, color:[30,30,30]});
+    pdfText(doc, (devis.client_prenom||'')+' '+(devis.client_nom||''), 122, y+20, {size:8,color:[80,80,80]});
+    if (devis.client_tel)   pdfText(doc, 'Tel : '+devis.client_tel,   122, y+27, {size:8,color:[80,80,80]});
+    if (devis.client_email) pdfText(doc, devis.client_email,          122, y+33, {size:8,color:[80,80,80]});
+  } else {
+    pdfText(doc, (devis.client_prenom||'')+' '+(devis.client_nom||''), 122, y+13, {bold:true,size:11,color:[30,30,30]});
+    if (devis.client_tel)   pdfText(doc, 'Tel : '+devis.client_tel,   122, y+20, {size:9,color:[80,80,80]});
+    if (devis.client_email) pdfText(doc, devis.client_email,          122, y+27, {size:9,color:[80,80,80]});
+  }
+
+  // ── Objet / intitulé ──
+  pdfText(doc, 'Objet de la mission :', 15, y + 6, {bold:true, size:9, color:_tplFg});
+  var intitule = devis.intitule_mission || 'Prestations personnalisées';
+  var intLines = doc.splitTextToSize(intitule, 100);
+  intLines.forEach(function(line, i) {
+    pdfText(doc, line, 15, y + 13 + i * 5.5, {size:9.5, color:[30,30,30], bold: i===0});
+  });
+  if (devis.bien_adresse) pdfText(doc, '📍 '+devis.bien_adresse, 15, y + 13 + intLines.length * 5.5, {size:8.5, color:[80,80,80]});
+
+  y += 46;
+  y = pdfAddLine(doc, y);
+
+  // ── Nombre de prélèvements (si renseigné) ──
+  if (devis.nb_prelevements && parseInt(devis.nb_prelevements) > 0) {
+    pdfRect(doc, 15, y, 180, 10, [237, 233, 254]);
+    pdfText(doc, '🔬 Nombre de prélèvements : '+devis.nb_prelevements, 18, y + 6.5, {bold:true, size:9, color:[91,33,182]});
+    y += 14;
+  }
+
+  // ── Description libre ──
+  if (devis.description && devis.description.trim()) {
+    pdfText(doc, 'Description :', 15, y + 5, {bold:true, size:9, color:[107,114,128]});
+    y += 8;
+    var descLines = doc.splitTextToSize(devis.description.trim(), 180);
+    descLines.forEach(function(line) {
+      pdfText(doc, line, 15, y + 4, {size:8.5, color:[60,60,60]});
+      y += 5;
+    });
+    y += 4;
+    y = pdfAddLine(doc, y);
+  }
+
+  // ── Tableau des lignes ──
+  pdfRect(doc, 15, y, 180, 8, _tplBg);
+  pdfText(doc, 'DÉSIGNATION',  18, y + 5.5, {bold:true, size:8.5, color:_tplFg});
+  pdfText(doc, 'QTÉ',         140, y + 5.5, {bold:true, size:8.5, color:_tplFg, align:'right'});
+  pdfText(doc, 'P.U. HT',     163, y + 5.5, {bold:true, size:8.5, color:_tplFg, align:'right'});
+  pdfText(doc, 'TOTAL HT',    193, y + 5.5, {bold:true, size:8.5, color:_tplFg, align:'right'});
+  y += 10;
+
+  var lignes = Array.isArray(devis.lignes) ? devis.lignes : [];
+  var totalBrut = 0;
+  lignes.forEach(function(l, i) {
+    if (y > 265) { doc.addPage(); y = 15; }
+    var qty   = parseFloat(l.quantite)      || 1;
+    var pu    = parseFloat(l.prix_unitaire) || 0;
+    var sous  = qty * pu;
+    totalBrut += sous;
+    if (i % 2 === 0) pdfRect(doc, 15, y - 1, 180, 8, [249, 250, 251]);
+    var libLines = doc.splitTextToSize(l.libelle || '—', 118);
+    pdfText(doc, libLines[0] || '—', 18, y + 5, {size:8.5, color:[30,30,30]});
+    if (libLines.length > 1) {
+      libLines.slice(1).forEach(function(ll, li) {
+        y += 5;
+        pdfText(doc, ll, 18, y + 5, {size:8, color:[80,80,80]});
+      });
+    }
+    pdfText(doc, String(qty % 1 === 0 ? qty : qty.toFixed(2)), 140, y + 5, {size:8.5, color:[80,80,80], align:'right'});
+    pdfText(doc, pu.toFixed(2)+' €',  163, y + 5, {size:8.5, color:[80,80,80], align:'right'});
+    pdfText(doc, sous.toFixed(2)+' €',193, y + 5, {size:8.5, color:[30,30,30], align:'right'});
+    y += 8;
+  });
+
+  y += 2;
+
+  // ── Remise ──
+  var remiseEur = parseFloat(devis.remise_eur) || 0;
+  var remisePct = parseFloat(devis.remise_pct) || 0;
+  if (remiseEur > 0) {
+    pdfText(doc, 'Sous-total HT', 100, y + 5, {size:9, color:[80,80,80], align:'right'});
+    pdfText(doc, totalBrut.toFixed(2)+' €', 193, y + 5, {size:9, color:[80,80,80], align:'right'});
+    y += 7;
+    pdfText(doc, 'Remise'+(remisePct>0?' ('+remisePct+'%)':''), 100, y + 5, {size:9, color:[239,68,68], align:'right'});
+    pdfText(doc, '- '+remiseEur.toFixed(2)+' €', 193, y + 5, {size:9, color:[239,68,68], align:'right'});
+    y += 7;
+  }
+
+  var totalHt  = parseFloat(devis.total_ht) || Math.max(0, totalBrut - remiseEur);
+  var tva      = parseFloat(devis.taux_tva) || 20;
+  var totalTtc = totalHt * (1 + tva / 100);
+
+  y = pdfAddLine(doc, y);
+
+  // ── Total ──
+  pdfRect(doc, 100, y, 95, 12, _tplBg);
+  pdfText(doc, devis.statut_fiscal === 'TTC' ? 'TOTAL TTC' : 'TOTAL HT', 103, y + 8, {bold:true, size:11, color:_tplFg});
+  pdfText(doc, (devis.statut_fiscal === 'TTC' ? totalTtc : totalHt).toFixed(2)+' €', 193, y + 8, {bold:true, size:14, color:_tplFg, align:'right'});
+  y += 14;
+
+  if (devis.statut_fiscal !== 'TTC') {
+    var assujetiTVA = p.tva_applicable !== false;
+    if (assujetiTVA) {
+      pdfText(doc, 'TVA '+tva+'% : '+((totalHt*tva/100).toFixed(2))+' € — Total TTC : '+totalTtc.toFixed(2)+' €', 193, y + 4, {size:8, color:[107,114,128], align:'right'});
+    } else {
+      pdfText(doc, 'TVA non applicable — art. 293 B du CGI', 193, y + 4, {size:8, color:[107,114,128], align:'right'});
+    }
+    y += 8;
+  }
+
+  // ── Pied de page ──
+  var footerY = 282;
+  pdfAddLine(doc, footerY - 3);
+  pdfText(doc, (p.nom_societe||'')+(p.siret?' — SIRET : '+p.siret:''), 15, footerY+3.5, {size:7, color:[150,150,150]});
+  pdfText(doc, (p.telephone||'')+(p.email?' | '+p.email:''), 193, footerY+3.5, {size:7, color:[150,150,150], align:'right'});
+  pdfText(doc, (p.adresse||''), 15, footerY+8, {size:7, color:[150,150,150]});
+
+  var filename = 'DevisPersonnalise_'+(devis.numero||'XXXX')+'_'+(devis.client_nom||'')+'.pdf';
+  if (returnBlob) {
+    var blob = doc.output('blob');
+    return { blob: blob, filename: filename };
+  }
+  doc.save(filename);
+  return null;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// PDF FACTURE D'ACOMPTE
+// ═══════════════════════════════════════════════════════════════════════════
+function genererPDFFactureAcompte(facture, returnBlob, opts) {
+  opts = opts || {};
+  var jsPDF = window.jspdf ? window.jspdf.jsPDF : window.jsPDF;
+  if (!jsPDF) { alert('jsPDF non chargé.'); return; }
+
+  var doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  var p   = _pdfNormalizeProfile(getCompanyProfile());
+
+  var pctLabel = facture.pct_acompte > 0 ? 'Acompte ' + facture.pct_acompte + '%' : 'Acompte';
+  _pdfRenderHeader(doc, p.pdf_template || 'standard', p, 'FACTURE D\'ACOMPTE',
+    facture.numero_facture || '',
+    new Date(facture.date_facture || Date.now()).toLocaleDateString('fr-FR'),
+    '');
+  var y = 50;
+
+  var _tplCfg = PDF_TEMPLATES[p.pdf_template || 'standard'] || PDF_TEMPLATES.standard;
+  var _tplBg  = _tplCfg.bg || [240,240,240];
+  var _tplFg  = _tplCfg.fg;
+
+  // ── Client ──
+  pdfRect(doc, 120, y, 75, 38, [245, 247, 250]);
+  pdfText(doc, 'CLIENT', 122, y + 6, {bold:true, size:9, color:[107,114,128]});
+  if (facture.client_societe) {
+    pdfText(doc, facture.client_societe, 122, y+13, {bold:true, size:10, color:[30,30,30]});
+    pdfText(doc, (facture.client_prenom||'')+' '+(facture.client_nom||''), 122, y+20, {size:8,color:[80,80,80]});
+    if (facture.client_tel)   pdfText(doc, 'Tel : '+facture.client_tel,  122, y+27, {size:8,color:[80,80,80]});
+    if (facture.client_email) pdfText(doc, facture.client_email,         122, y+33, {size:8,color:[80,80,80]});
+  } else {
+    pdfText(doc, (facture.client_prenom||'')+' '+(facture.client_nom||''), 122, y+13, {bold:true,size:11,color:[30,30,30]});
+    if (facture.client_tel)   pdfText(doc, 'Tel : '+facture.client_tel,  122, y+20, {size:9,color:[80,80,80]});
+    if (facture.client_email) pdfText(doc, facture.client_email,         122, y+27, {size:9,color:[80,80,80]});
+  }
+
+  // ── Objet ──
+  pdfText(doc, 'Objet :', 15, y + 6, {bold:true, size:9, color:_tplFg});
+  pdfText(doc, pctLabel + ' sur devis de diagnostics immobiliers', 15, y+13, {size:10, color:[30,30,30]});
+  if (facture.intitule_mission) {
+    var ilines = doc.splitTextToSize(facture.intitule_mission, 100);
+    ilines.forEach(function(line, i) { pdfText(doc, line, 15, y+20+i*5, {size:9, color:[80,80,80]}); });
+  }
+  if (facture.bien_adresse)   pdfText(doc, '📍 '+facture.bien_adresse,     15, y+30, {size:8.5, color:[80,80,80]});
+  if (facture.numero) pdfText(doc, 'Réf. devis : '+facture.numero,          15, y+37, {size:8, color:[150,150,150]});
+
+  y += 46;
+  y = pdfAddLine(doc, y);
+
+  // ── Tableau ──
+  pdfRect(doc, 15, y, 180, 8, _tplBg);
+  pdfText(doc, 'DÉSIGNATION',   18, y+5.5, {bold:true, size:9, color:_tplFg});
+  pdfText(doc, 'MONTANT HT', 193, y+5.5, {bold:true, size:9, color:_tplFg, align:'right'});
+  y += 10;
+
+  var montantDevis  = parseFloat(facture.montant_devis_ht  || 0);
+  var montantAcompte= parseFloat(facture.montant_acompte_ht|| 0);
+  var solde         = parseFloat(facture.solde_restant_ht  || 0);
+
+  // Ligne 1 : acompte
+  pdfRect(doc, 15, y - 1, 180, 10, [249, 250, 251]);
+  pdfText(doc, pctLabel + ' — Diagnostics immobiliers'+(facture.intitule_mission?' — '+facture.intitule_mission:''), 18, y+5.5, {size:9, color:[30,30,30]});
+  pdfText(doc, montantAcompte.toFixed(2)+' €', 193, y+5.5, {size:9, color:[30,30,30], align:'right'});
+  y += 12;
+
+  // Ligne 2 : solde à venir
+  if (montantDevis > 0) {
+    pdfText(doc, 'Pour mémoire — Solde à régler à la fin de la prestation', 18, y+5, {size:8, color:[150,150,150]});
+    pdfText(doc, solde.toFixed(2)+' €', 193, y+5, {size:8, color:[150,150,150], align:'right'});
+    y += 10;
+    pdfText(doc, 'Montant total HT du devis', 18, y+5, {size:8, color:[150,150,150]});
+    pdfText(doc, montantDevis.toFixed(2)+' €', 193, y+5, {size:8, color:[150,150,150], align:'right'});
+    y += 10;
+  }
+
+  y += 2;
+  y = pdfAddLine(doc, y);
+
+  // ── Total ──
+  var tva     = parseFloat(facture.taux_tva) || 20;
+  var totalTtc= montantAcompte * (1 + tva / 100);
+  pdfRect(doc, 100, y, 95, 12, _tplBg);
+  pdfText(doc, 'TOTAL ACOMPTE HT', 103, y+8, {bold:true, size:10, color:_tplFg});
+  pdfText(doc, montantAcompte.toFixed(2)+' €', 193, y+8, {bold:true, size:14, color:_tplFg, align:'right'});
+  y += 14;
+
+  var assujetiTVA = p.tva_applicable !== false;
+  if (assujetiTVA) {
+    pdfText(doc, 'TVA '+tva+'% : '+((montantAcompte*tva/100).toFixed(2))+' € — Total TTC : '+totalTtc.toFixed(2)+' €', 193, y+4, {size:8, color:[107,114,128], align:'right'});
+  } else {
+    pdfText(doc, 'TVA non applicable — art. 293 B du CGI', 193, y+4, {size:8, color:[107,114,128], align:'right'});
+  }
+  y += 12;
+
+  // ── Encadré solde ──
+  if (montantDevis > 0 && solde > 0) {
+    pdfRect(doc, 15, y, 180, 16, [240, 249, 255]);
+    pdfText(doc, '⚠ Solde restant dû à régler à la fin de la prestation : '+solde.toFixed(2)+' € HT', 20, y+6, {size:9, color:[14,116,144]});
+    pdfText(doc, 'Une facture de solde vous sera adressée à l\'issue de la mission.', 20, y+12, {size:8, color:[14,116,144]});
+    y += 20;
+  }
+
+  // ── Pied de page ──
+  var footerY = 282;
+  pdfAddLine(doc, footerY - 3);
+  pdfText(doc, (p.nom_societe||'')+(p.siret?' — SIRET : '+p.siret:''), 15, footerY+3.5, {size:7, color:[150,150,150]});
+  pdfText(doc, (p.telephone||'')+(p.email?' | '+p.email:''), 193, footerY+3.5, {size:7, color:[150,150,150], align:'right'});
+  pdfText(doc, (p.adresse||''), 15, footerY+8, {size:7, color:[150,150,150]});
+
+  var filename = 'FactureAcompte_'+(facture.numero_facture||'XXXX')+'_'+(facture.client_nom||'')+'.pdf';
+  if (returnBlob) {
+    var blob = doc.output('blob');
+    return { blob: blob, filename: filename };
+  }
+  doc.save(filename);
+  return null;
+}
