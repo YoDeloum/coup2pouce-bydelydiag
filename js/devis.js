@@ -141,6 +141,7 @@ function closeDevis() {
 var _devisView     = 'list'; // 'list' | 'form'
 var _devisEdit     = null;   // index du devis en cours d'édition
 var _isSpecialMode = false;  // true quand on crée un nouveau devis spécial
+var _isLibreMode   = false;  // true quand on crée un nouveau devis personnalisé
 
 function renderDevisScreen(view) {
   _devisView = view || _devisView;
@@ -148,9 +149,11 @@ function renderDevisScreen(view) {
   if (_devisView === 'form') {
     var devis = _devisEdit !== null ? (getAllDevis()[_devisEdit] || {}) : {};
     if (devis.type === 'special' || _isSpecialMode) renderDevisSpecialForm(body);
+    else if (devis.type === 'libre' || _isLibreMode) renderDevisLibreForm(body);
     else renderDevisForm(body);
   } else {
     _isSpecialMode = false;
+    _isLibreMode   = false;
     renderDevisList(body);
   }
 }
@@ -182,8 +185,11 @@ function renderDevisList(body) {
       <button onclick="verifierToutesSignaturesDevisAuto(null,true)" style="padding:14px 16px;border-radius:12px;border:1.5px solid #059669;background:#F0FDF4;color:#059669;font-size:18px;cursor:pointer" title="Vérifier si des clients ont signé">🔄</button>
       <button onclick="ouvrirParamRelances()" style="padding:14px 16px;border-radius:12px;border:1.5px solid #E2E5F0;background:#fff;color:#6B7280;font-size:18px;cursor:pointer" title="Relances automatiques">⚙️</button>
     </div>
-    <button onclick="_devisEdit=null;_isSpecialMode=true;renderDevisScreen('form')" style="width:100%;padding:12px;border-radius:12px;border:2px dashed #F59E0B;background:#FFFBEB;color:#92400E;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;margin-bottom:16px">
+    <button onclick="_devisEdit=null;_isSpecialMode=true;renderDevisScreen('form')" style="width:100%;padding:12px;border-radius:12px;border:2px dashed #F59E0B;background:#FFFBEB;color:#92400E;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;margin-bottom:8px">
       ⭐ Devis spécial — multi-biens (plusieurs appartements, même propriétaire...)
+    </button>
+    <button onclick="_devisEdit=null;_isLibreMode=true;renderDevisScreen('form')" style="width:100%;padding:12px;border-radius:12px;border:2px dashed #7C3AED;background:#F5F3FF;color:#5B21B6;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;margin-bottom:16px">
+      ✏️ Devis personnalisé — Amiante avant travaux, prélèvements, prestations libres...
     </button>
     ${nbSignesNouveaux > 0 ? `<div onclick="_devisShowNew=!_devisShowNew;renderDevisScreen('list')" style="background:#F0FDF4;border:1.5px solid #6EE7B7;border-radius:10px;padding:12px 14px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer"><div style="display:flex;align-items:center;gap:10px"><span style="font-size:20px">✅</span><div><div style="font-weight:700;color:#065F46;font-size:13px">${nbSignesNouveaux} devis signé${nbSignesNouveaux>1?'s':''} !</div><div style="font-size:11px;color:#6B7280">${_devisShowNew ? '← Voir tous les devis' : 'Cliquer pour voir lesquels →'}</div></div></div><span style="font-size:18px">${_devisShowNew ? '✖' : '👁'}</span></div>` : ''}
     <input type="text" data-search="1" placeholder="🔍 Rechercher un client, un N° de devis..." value="${_devisFilter.replace(/"/g,'&quot;')}" style="width:100%;padding:10px 12px;border-radius:10px;border:1.5px solid #E2E5F0;font-size:13px;font-family:inherit;outline:none;box-sizing:border-box;margin-bottom:10px"/>
@@ -936,7 +942,10 @@ function _envoyerDevisNetlify(devis) {
     // 5. Compresser logo et générer PDF devis (logo inclus dans l'email)
     return new Promise(function(resolve) {
       _compressLogoForEmail(getCompanyProfile().logo, function(compressedLogo) {
-        var pdfResult = genererPDFDevis(devis, true, compressedLogo ? { compressedLogo: compressedLogo } : { skipLogo: true });
+        var _pdfFnDevis = devis.type === 'special' ? genererPDFDevisSpecial
+                        : devis.type === 'libre'   ? genererPDFDevisLibre
+                        : genererPDFDevis;
+        var pdfResult = _pdfFnDevis(devis, true, compressedLogo ? { compressedLogo: compressedLogo } : { skipLogo: true });
         if (!pdfResult) {
           if (btn) { btn.textContent = '✉️ Envoyer par mail'; btn.disabled = false; }
           alert('Erreur lors de la génération du PDF devis.');
@@ -1592,4 +1601,199 @@ function saveDevisSpecialForm() {
   var btn = document.querySelector('.devis-btn-primary');
   if (btn) { btn.textContent = '✅ Enregistré !'; btn.style.background = '#22C55E'; }
   setTimeout(function() { renderDevisSpecialForm(document.getElementById('devis-body')); }, 1200);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// DEVIS PERSONNALISÉ / LIBRE — Amiante avant travaux, prélèvements, etc.
+// ═══════════════════════════════════════════════════════════════════════════
+
+var _dlLignes = []; // lignes de prix en cours d'édition
+
+function _dlInitLignes(lignes) {
+  _dlLignes = Array.isArray(lignes) && lignes.length > 0
+    ? lignes.map(function(l) { return Object.assign({ libelle: '', quantite: 1, prix_unitaire: 0 }, l); })
+    : [{ libelle: '', quantite: 1, prix_unitaire: 0 }];
+}
+
+function renderDevisLibreForm(body) {
+  var devis  = _devisEdit !== null ? (getAllDevis()[_devisEdit] || {}) : {};
+  var p      = getCompanyProfile();
+  var today  = new Date().toISOString().split('T')[0];
+  var statuts = ['Devis','Accepté','Refusé','Intervention réalisée','Facturé','Payé','Annulé'];
+  _dlInitLignes(devis.lignes);
+
+  var totalBrut = _dlLignes.reduce(function(s, l) { return s + (parseFloat(l.prix_unitaire)||0) * (parseFloat(l.quantite)||1); }, 0);
+  var remisePct = parseFloat(devis.remise_pct || 0);
+  var remiseEur = parseFloat(devis.remise_eur || 0);
+  var totalHt   = Math.max(0, totalBrut - remiseEur);
+
+  var lignesHtml = _dlLignes.map(function(l, i) {
+    return '<div id="dl-ligne-'+i+'" style="display:grid;grid-template-columns:1fr 48px 64px 28px;gap:6px;align-items:center;margin-bottom:6px">'
+      + '<input id="dl-lib-'+i+'" type="text" value="'+((l.libelle||'').replace(/"/g,'&quot;'))+'" placeholder="Désignation de la prestation" oninput="updateLibreTotal()" style="padding:8px 10px;border-radius:8px;border:1.5px solid #E2E5F0;font-size:12px;font-family:inherit;outline:none"/>'
+      + '<input id="dl-qty-'+i+'" type="number" value="'+(l.quantite||1)+'" min="0.01" step="0.01" oninput="updateLibreTotal()" title="Quantité" style="padding:8px 6px;border-radius:8px;border:1.5px solid #E2E5F0;font-size:12px;font-family:inherit;text-align:center;outline:none"/>'
+      + '<input id="dl-pu-'+i+'" type="number" value="'+(l.prix_unitaire||0)+'" min="0" step="1" oninput="updateLibreTotal()" title="Prix unitaire HT (€)" style="padding:8px 6px;border-radius:8px;border:1.5px solid #E2E5F0;font-size:12px;font-family:inherit;text-align:right;outline:none"/>'
+      + '<button onclick="removeLibreLigne('+i+')" style="padding:6px;border-radius:8px;border:1.5px solid #FCA5A5;background:#FFF5F5;color:#EF4444;font-size:14px;cursor:pointer;font-family:inherit;line-height:1">✕</button>'
+      + '</div>';
+  }).join('');
+
+  body.innerHTML =
+    '<button onclick="typeof _devisBackCallback===\'function\'?_devisBackCallback():renderDevisScreen(\'list\')" style="display:flex;align-items:center;gap:6px;background:none;border:none;color:#059669;font-weight:700;font-size:14px;cursor:pointer;margin-bottom:16px;font-family:inherit">← Retour</button>'
+    +'<div style="background:linear-gradient(135deg,#5B21B6,#7C3AED);border-radius:12px;padding:14px 16px;margin-bottom:16px;color:#fff">'
+    +'<div style="font-size:15px;font-weight:800">✏️ Devis personnalisé / libre</div>'
+    +'<div style="font-size:11px;opacity:0.85;margin-top:3px">Amiante avant travaux, prélèvements, prestations spécifiques...</div>'
+    +'</div>'
+    +'<div class="devis-section"><div class="devis-section-title">📄 Informations devis</div>'
+    +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">'
+    +'<div class="devis-field"><label class="devis-label">Numéro</label><input class="devis-input" id="dl-numero" type="text" value="'+(devis.numero||genDevisNumero())+'" readonly style="background:#F5F6FA;color:#6B7280"/></div>'
+    +'<div class="devis-field"><label class="devis-label">Date</label><input class="devis-input" id="dl-date" type="date" value="'+(devis.date||today)+'"/></div>'
+    +'<div class="devis-field"><label class="devis-label">Statut</label><select class="devis-select" id="dl-statut">'+statuts.map(function(s){return '<option '+((devis.statut||'Devis')===s?'selected':'')+'>'+s+'</option>';}).join('')+'</select></div>'
+    +'<div class="devis-field"><label class="devis-label">Date intervention</label><input class="devis-input" id="dl-date_mission" type="date" value="'+(devis.date_mission||today)+'"/></div>'
+    +'<div class="devis-field" style="grid-column:1/-1"><label class="devis-label">Statut fiscal</label><select class="devis-select" id="dl-statut_fiscal"><option '+((devis.statut_fiscal||p.statut_fiscal||'HT')==='HT'?'selected':'')+' value="HT">HT</option><option '+((devis.statut_fiscal||p.statut_fiscal||'HT')==='TTC'?'selected':'')+' value="TTC">TTC</option></select></div>'
+    +'</div></div>'
+    +'<div class="devis-section"><div class="devis-section-title">📝 Intitulé de la mission</div>'
+    +'<input class="devis-input" id="dl-intitule" type="text" value="'+((devis.intitule_mission||'').replace(/"/g,'&quot;'))+'" placeholder="Ex : Amiante avant travaux — 12 rue des Fleurs, Bâtiment A"/>'
+    +'<div style="margin-top:10px"><label class="devis-label">Description / Conditions (optionnel)</label>'
+    +'<textarea id="dl-description" rows="3" style="width:100%;padding:9px 12px;border-radius:8px;border:1.5px solid #E2E5F0;font-size:13px;font-family:inherit;outline:none;resize:vertical;box-sizing:border-box">'+((devis.description||'').replace(/<\/textarea>/g,''))+'</textarea></div>'
+    +'<div style="margin-top:10px;display:flex;align-items:center;gap:10px">'
+    +'<label class="devis-label" style="margin-bottom:0;white-space:nowrap">🔬 Nombre de prélèvements</label>'
+    +'<input id="dl-nb_prelevements" type="number" min="0" step="1" value="'+(devis.nb_prelevements||0)+'" style="width:70px;padding:8px 10px;border-radius:8px;border:1.5px solid #E2E5F0;font-size:14px;font-weight:700;font-family:inherit;text-align:center;outline:none"/>'
+    +'</div></div>'
+    +'<div class="devis-section"><div class="devis-section-title">👤 Client</div>'
+    +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">'
+    +'<div class="devis-field" style="grid-column:1/-1"><label class="devis-label">Société / SCI (optionnel)</label><input class="devis-input" id="dl-client_societe" type="text" value="'+((devis.client_societe||'').replace(/"/g,'&quot;'))+'" placeholder="SCI, Agence, propriétaire..."/></div>'
+    +'<div class="devis-field"><label class="devis-label">Nom *</label><input class="devis-input" id="dl-client_nom" type="text" value="'+((devis.client_nom||'').replace(/"/g,'&quot;'))+'"/></div>'
+    +'<div class="devis-field"><label class="devis-label">Prénom</label><input class="devis-input" id="dl-client_prenom" type="text" value="'+((devis.client_prenom||'').replace(/"/g,'&quot;'))+'"/></div>'
+    +'<div class="devis-field"><label class="devis-label">Téléphone</label><input class="devis-input" id="dl-client_tel" type="tel" value="'+((devis.client_tel||'').replace(/"/g,'&quot;'))+'"/></div>'
+    +'<div class="devis-field"><label class="devis-label">Email</label><input class="devis-input" id="dl-client_email" type="email" value="'+((devis.client_email||'').replace(/"/g,'&quot;'))+'"/></div>'
+    +'<div class="devis-field" style="grid-column:1/-1"><label class="devis-label">📍 Adresse du bien</label><input class="devis-input" id="dl-bien_adresse" type="text" value="'+((devis.bien_adresse||'').replace(/"/g,'&quot;'))+'" placeholder="12 rue des Acacias, 75001 Paris"/></div>'
+    +'</div></div>'
+    +'<div class="devis-section"><div class="devis-section-title">💰 Lignes de prix</div>'
+    +'<div style="display:grid;grid-template-columns:1fr 48px 64px 28px;gap:6px;margin-bottom:4px;padding:0 2px">'
+    +'<div style="font-size:10px;font-weight:700;color:#6B7280;text-transform:uppercase">Désignation</div>'
+    +'<div style="font-size:10px;font-weight:700;color:#6B7280;text-transform:uppercase;text-align:center">Qté</div>'
+    +'<div style="font-size:10px;font-weight:700;color:#6B7280;text-transform:uppercase;text-align:right">P.U. €</div>'
+    +'<div></div>'
+    +'</div>'
+    +'<div id="dl-lignes-container">'+lignesHtml+'</div>'
+    +'<button onclick="addLibreLigne()" style="width:100%;padding:10px;border-radius:10px;border:2px dashed #7C3AED;background:#F5F3FF;color:#5B21B6;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;margin-top:4px">➕ Ajouter une ligne</button>'
+    +'<div style="margin-top:16px;background:#F0FDF4;border:1.5px solid #6EE7B7;border-radius:10px;padding:12px 14px">'
+    +'<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">'
+    +'<span style="font-size:12px;color:#6B7280;white-space:nowrap">🏷️ Remise</span>'
+    +'<input id="dl-remise-pct" type="number" min="0" max="100" step="1" value="'+remisePct+'" onchange="updateLibreTotal()" style="width:54px;padding:5px 7px;border-radius:6px;border:1.5px solid #E2E5F0;font-size:13px;font-family:inherit;text-align:center;outline:none"/>'
+    +'<span style="font-size:12px;color:#6B7280">%</span><span style="font-size:12px;color:#9ca3af">ou</span>'
+    +'<input id="dl-remise-eur" type="number" min="0" step="0.01" value="'+remiseEur.toFixed(2)+'" onchange="updateLibreTotal()" style="width:70px;padding:5px 7px;border-radius:6px;border:1.5px solid #E2E5F0;font-size:13px;font-family:inherit;text-align:center;outline:none"/>'
+    +'<span style="font-size:12px;color:#6B7280">€</span></div>'
+    +'<div style="display:flex;justify-content:space-between;align-items:center;padding-top:10px;border-top:1px solid #6EE7B7">'
+    +'<span style="font-size:15px;font-weight:700;color:#065F46">Total HT</span>'
+    +'<span id="dl-grand-total" style="font-size:22px;font-weight:800;color:#059669">'+totalHt.toFixed(2)+' €</span>'
+    +'</div></div></div>'
+    +'<button class="devis-btn-primary" onclick="saveDevisLibreForm()">💾 Enregistrer le devis</button>'
+    +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">'
+    +'<button onclick="if(_devisEdit!==null&&getAllDevis()[_devisEdit])genererPDFDevisLibre(getAllDevis()[_devisEdit])" style="padding:12px;border-radius:10px;border:2px solid #059669;background:#fff;color:#059669;font-size:13px;font-weight:700;font-family:inherit;cursor:'+(_devisEdit===null?'not-allowed':'pointer')+';opacity:'+(_devisEdit===null?.4:1)+'" '+(_devisEdit===null?'disabled':'')+'>📄 Générer PDF</button>'
+    +'<button onclick="if(_devisEdit!==null&&getAllDevis()[_devisEdit])_envoyerDevisNetlify(getAllDevis()[_devisEdit])" style="padding:12px;border-radius:10px;border:2px solid #0891B2;background:#fff;color:#0891B2;font-size:13px;font-weight:700;font-family:inherit;cursor:'+(_devisEdit===null?'not-allowed':'pointer')+';opacity:'+(_devisEdit===null?.4:1)+'" '+(_devisEdit===null?'disabled':'')+'>✉️ Envoyer mail</button>'
+    +'</div>'
+    +(_devisEdit !== null ? '<button onclick="convertirEnFacture()" style="width:100%;padding:12px;border-radius:10px;border:2px solid #5B21B6;background:#fff;color:#5B21B6;font-size:13px;font-weight:700;font-family:inherit;margin-bottom:8px;cursor:pointer">📋 Convertir en facture</button>' : '')
+    +(_devisEdit !== null ? '<button onclick="supprimerDevisLibre()" style="width:100%;padding:11px;border-radius:10px;border:1.5px solid #FCA5A5;background:#fff;color:#EF4444;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;margin-top:4px">🗑️ Supprimer ce devis</button>' : '');
+}
+
+function addLibreLigne() {
+  _dlLignes.push({ libelle: '', quantite: 1, prix_unitaire: 0 });
+  renderDevisLibreForm(document.getElementById('devis-body'));
+}
+
+function removeLibreLigne(idx) {
+  if (_dlLignes.length <= 1) return;
+  _dlLignes.splice(idx, 1);
+  renderDevisLibreForm(document.getElementById('devis-body'));
+}
+
+function updateLibreTotal() {
+  var total = 0;
+  _dlLignes.forEach(function(_, i) {
+    var lib = document.getElementById('dl-lib-'+i);
+    var qty = document.getElementById('dl-qty-'+i);
+    var pu  = document.getElementById('dl-pu-'+i);
+    if (lib) _dlLignes[i].libelle       = lib.value;
+    if (qty) _dlLignes[i].quantite      = parseFloat(qty.value) || 1;
+    if (pu)  _dlLignes[i].prix_unitaire = parseFloat(pu.value)  || 0;
+    total += (_dlLignes[i].prix_unitaire * _dlLignes[i].quantite);
+  });
+  var remisePctEl = document.getElementById('dl-remise-pct');
+  var remiseEurEl = document.getElementById('dl-remise-eur');
+  var remisePct = parseFloat(remisePctEl ? remisePctEl.value : 0) || 0;
+  var remiseEur = parseFloat(remiseEurEl ? remiseEurEl.value : 0) || 0;
+  if (remisePct > 0 && remiseEur === 0) remiseEur = +(total * remisePct / 100).toFixed(2);
+  var totalHt = Math.max(0, total - remiseEur);
+  var el = document.getElementById('dl-grand-total');
+  if (el) el.textContent = totalHt.toFixed(2) + ' €';
+}
+
+function getLibreFormData() {
+  var p = getCompanyProfile();
+  var total = 0;
+  _dlLignes.forEach(function(l) { total += (parseFloat(l.prix_unitaire)||0) * (parseFloat(l.quantite)||1); });
+  var remisePct = parseFloat(document.getElementById('dl-remise-pct')?.value) || 0;
+  var remiseEur = parseFloat(document.getElementById('dl-remise-eur')?.value) || 0;
+  if (remisePct > 0 && remiseEur === 0) remiseEur = +(total * remisePct / 100).toFixed(2);
+  var totalHt = Math.max(0, total - remiseEur);
+  // Lire les lignes depuis le DOM pour être sûr d'avoir les dernières valeurs
+  var lignes = _dlLignes.map(function(l, i) {
+    return {
+      libelle:       (document.getElementById('dl-lib-'+i)?.value || l.libelle || '').trim(),
+      quantite:      parseFloat(document.getElementById('dl-qty-'+i)?.value) || l.quantite || 1,
+      prix_unitaire: parseFloat(document.getElementById('dl-pu-'+i)?.value)  || l.prix_unitaire || 0
+    };
+  });
+  return {
+    type:            'libre',
+    numero:          document.getElementById('dl-numero')?.value       || '',
+    date:            document.getElementById('dl-date')?.value         || '',
+    date_mission:    document.getElementById('dl-date_mission')?.value || '',
+    statut:          document.getElementById('dl-statut')?.value       || 'Devis',
+    statut_fiscal:   document.getElementById('dl-statut_fiscal')?.value || p.statut_fiscal || 'HT',
+    intitule_mission:document.getElementById('dl-intitule')?.value     || '',
+    description:     document.getElementById('dl-description')?.value  || '',
+    nb_prelevements: parseInt(document.getElementById('dl-nb_prelevements')?.value) || 0,
+    client_societe:  document.getElementById('dl-client_societe')?.value || '',
+    client_nom:      document.getElementById('dl-client_nom')?.value    || '',
+    client_prenom:   document.getElementById('dl-client_prenom')?.value || '',
+    client_tel:      document.getElementById('dl-client_tel')?.value    || '',
+    client_email:    document.getElementById('dl-client_email')?.value  || '',
+    bien_adresse:    document.getElementById('dl-bien_adresse')?.value  || '',
+    lignes:          lignes,
+    remise_pct:      remisePct,
+    remise_eur:      remiseEur,
+    total_ht_brut:   total,
+    total_ht:        totalHt,
+    total_ttc:       totalHt * (1 + (p.taux_tva || 20) / 100),
+    taux_tva:        p.taux_tva || 20,
+    prix_final:      0,
+    savedAt:         new Date().toISOString(),
+    signature:       (_devisEdit !== null ? (getAllDevis()[_devisEdit]?.signature || null) : null),
+    mission_creee:   (_devisEdit !== null ? (getAllDevis()[_devisEdit]?.mission_creee || false) : false)
+  };
+}
+
+function saveDevisLibreForm() {
+  var data = getLibreFormData();
+  if (!data.client_nom && !data.client_societe) {
+    alert('Renseigne au moins le nom du client avant d\'enregistrer.');
+    return;
+  }
+  var list = getAllDevis();
+  if (_devisEdit !== null) list[_devisEdit] = data;
+  else { list.push(data); _devisEdit = list.length - 1; }
+  saveAllDevis(list);
+  var btn = document.querySelector('.devis-btn-primary');
+  if (btn) { btn.textContent = '✅ Enregistré !'; btn.style.background = '#22C55E'; }
+  setTimeout(function() { renderDevisLibreForm(document.getElementById('devis-body')); }, 1200);
+}
+
+function supprimerDevisLibre() {
+  if (!confirm('Supprimer ce devis définitivement ?')) return;
+  var list = getAllDevis();
+  list.splice(_devisEdit, 1);
+  saveAllDevis(list);
+  _devisEdit = null;
+  renderDevisScreen('list');
 }
