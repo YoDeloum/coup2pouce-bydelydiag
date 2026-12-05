@@ -93,16 +93,109 @@ function ouvrirEnvoiDocuments() {
     + '<input id="docs-email" type="email" value="' + (devis.client_email||'') + '" style="width:100%;padding:9px 12px;border-radius:8px;border:1.5px solid #E2E5F0;font-size:13px;font-family:inherit;box-sizing:border-box;outline:none"/>'
     + '</div>'
 
-    + '<button onclick="_envoyerDocsMail(\'' + encodeURIComponent(sujet) + '\',\'' + encodeURIComponent(corps) + '\')" style="width:100%;padding:12px;border-radius:10px;border:none;background:linear-gradient(135deg,#2D6A4F,#1B4332);color:#fff;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;margin-bottom:8px">✉️ Préparer le mail</button>'
-    + '<p style="font-size:11px;color:#9ca3af;text-align:center">Ouvre ton client mail avec le message prérempli.<br>Télécharge et attache les PDF ci-dessus avant d\'envoyer.</p>'
+    + '<button id="btn-envoyer-docs" onclick="_envoyerDocsMail()" style="width:100%;padding:12px;border-radius:10px;border:none;background:linear-gradient(135deg,#2D6A4F,#1B4332);color:#fff;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;margin-bottom:8px">✉️ Envoyer les documents</button>'
+    + '<p style="font-size:11px;color:#9ca3af;text-align:center">Les documents disponibles seront joints automatiquement.<br>Une copie vous sera envoyée par email.</p>'
     + '</div>';
 
   document.body.appendChild(modal);
 }
 
-function _envoyerDocsMail(sujetEnc, corpsEnc) {
+// A5 : migration mailto: → Netlify Function send-email (PJ base64 + CC utilisateur)
+function _envoyerDocsMail() {
   var email = document.getElementById('docs-email').value.trim();
   if (!email) { alert('Saisis l\'email du client.'); return; }
-  window.location.href = 'mailto:' + email + '?subject=' + sujetEnc + '&body=' + corpsEnc;
-  document.getElementById('docs-modal').remove();
+
+  var devis      = (_devisEdit !== null) ? getAllDevis()[_devisEdit] : null;
+  var p          = typeof getCompanyProfile === 'function' ? getCompanyProfile() : {};
+  var societe    = p.nom_societe || 'DELY DIAG';
+  var storedDocs = _getStoredDocs();
+
+  // Construire les pièces jointes depuis les docs disponibles en localStorage
+  var attachments = [];
+  DOCS_REGLEMENTAIRES.forEach(function(doc) {
+    var stored = storedDocs[doc.id];
+    if (stored && stored.data) {
+      var b64 = stored.data.split(',')[1];
+      if (b64) attachments.push({ filename: stored.name || (doc.label + '.pdf'), content: b64 });
+    }
+  });
+
+  if (attachments.length === 0) {
+    alert('Aucun document disponible. Uploade-les dans Profil → Documents réglementaires avant d\'envoyer.');
+    return;
+  }
+
+  // Vérifier taille totale des PJ
+  var totalSize = attachments.reduce(function(s, a) { return s + (a.content ? a.content.length : 0); }, 0);
+  if (totalSize > 4 * 1024 * 1024) {
+    alert('⚠️ Les documents sont trop volumineux (' + Math.round(totalSize / 1024 / 1024) + ' Mo).
+Réduis les PDF à moins de 3 Mo au total dans Profil → Documents réglementaires.');
+    return;
+  }
+
+  var btn = document.getElementById('btn-envoyer-docs');
+  if (btn) { btn.textContent = '⏳ Envoi...'; btn.disabled = true; }
+
+  var clientNom  = devis ? ((devis.client_prenom||'') + ' ' + (devis.client_nom||'')).trim() : '';
+  var subject    = 'Documents réglementaires' + (devis ? ' — Devis N° ' + (devis.numero || '') : '');
+
+  var html = '<div style="font-family:sans-serif;max-width:600px;margin:0 auto">'
+    + '<div style="background:#1B4332;padding:24px 32px;border-radius:8px 8px 0 0">'
+    + '<h1 style="color:#fff;margin:0;font-size:20px">' + societe + '</h1>'
+    + (p.telephone ? '<p style="color:#A7F3D0;margin:4px 0;font-size:13px">' + p.telephone + '</p>' : '')
+    + '</div>'
+    + '<div style="background:#F9FAFB;padding:28px 32px;border:1px solid #E5E7EB;border-top:none">'
+    + '<p style="font-size:15px;color:#111827">Bonjour' + (clientNom ? ' ' + clientNom : '') + ',</p>'
+    + '<p style="color:#374151">Suite à l\'établissement de votre devis'
+    + (devis ? ' N° <strong>' + (devis.numero||'') + '</strong>' : '')
+    + (devis && devis.bien_adresse ? ' pour le bien situé au <strong>' + devis.bien_adresse + '</strong>' : '')
+    + ', veuillez trouver ci-joint les documents réglementaires suivants :</p>'
+    + '<ul style="color:#374151;font-size:14px;line-height:2">'
+    + attachments.map(function(a) { return '<li>' + a.filename + '</li>'; }).join('')
+    + '</ul>'
+    + '<p style="color:#374151">Ces documents sont à lire attentivement et à conserver.</p>'
+    + '<p style="color:#374151;margin-top:24px">Cordialement,<br><strong>' + (p.nom_responsable || societe) + '</strong>'
+    + (p.telephone ? '<br>' + p.telephone : '')
+    + (p.email    ? '<br>' + p.email    : '') + '</p>'
+    + '</div>'
+    + '<div style="padding:12px 32px;font-size:11px;color:#9ca3af;border:1px solid #E5E7EB;border-top:none;border-radius:0 0 8px 8px;background:#fff">'
+    + societe + (p.siret ? ' — SIRET : ' + p.siret : '')
+    + '</div>'
+    + '</div>';
+
+  fetch('/.netlify/functions/send-email', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      to:          email,
+      subject:     subject,
+      html:        html,
+      attachments: attachments,
+      fromName:    societe,
+      fromEmail:   'noreply@coup2pouce-pro.fr',
+      replyTo:     p.email || '',
+      cc:          p.email || localStorage.getItem('fb_email') || ''
+    })
+  })
+  .then(function(res) {
+    var status = res.status;
+    return res.text().then(function(t) { return { status: status, text: t }; });
+  })
+  .then(function(r) {
+    if (btn) { btn.textContent = '✉️ Envoyer les documents'; btn.disabled = false; }
+    var data;
+    try { data = JSON.parse(r.text); } catch(e) { throw new Error('HTTP ' + r.status + ' — ' + r.text.substring(0, 200)); }
+    if (data && data.success) {
+      alert('✅ Documents envoyés à ' + email + ' !
+📎 ' + attachments.length + ' document(s) joint(s).');
+      var modal = document.getElementById('docs-modal');
+      if (modal) modal.remove();
+    } else {
+      alert('⚠️ Erreur : ' + (data && data.error ? data.error : JSON.stringify(data)));
+    }
+  })
+  .catch(function(err) {
+    if (btn) { btn.textContent = '✉️ Envoyer les documents'; btn.disabled = false; }
+    alert('❌ Erreur réseau : ' + err.message);
+  });
 }
