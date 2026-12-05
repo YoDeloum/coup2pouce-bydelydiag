@@ -219,9 +219,14 @@ function toggleStatsMissionsDetail() {
 }
 
 function changerMoisStats(delta) {
-  var d = new Date(_statsMonth + '-01');
-  d.setMonth(d.getMonth() + delta);
-  _statsMonth = d.toISOString().substring(0, 7);
+  // Arithmétique UTC pure — pas d'objet Date pour éviter les bugs DST (changement d'heure)
+  var parts = _statsMonth.split('-');
+  var y = parseInt(parts[0], 10);
+  var m = parseInt(parts[1], 10) - 1; // 0-indexé (0 = janvier, 11 = décembre)
+  m += delta;
+  if (m < 0)  { y -= 1; m = 11; }
+  if (m > 11) { y += 1; m = 0;  }
+  _statsMonth = y + '-' + String(m + 1).padStart(2, '0');
   renderStats();
 }
 
