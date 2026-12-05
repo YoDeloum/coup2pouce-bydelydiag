@@ -330,11 +330,15 @@ function genererPDFDevis(devis, _returnBlob, opts) {
     if (p.num_assurance) pdfText(doc, 'Assurance RC Pro : ' + p.num_assurance, 15, y, {size:9, color:[80,80,80]});
   }
 
-  // ── Pied de page ──
+  // ── Pied de page (toutes les pages) ──
   var footerY = 285;
-  pdfRect(doc, 0, footerY - 3, 210, 15, [245,247,250]);
-  pdfText(doc, (p.nom_societe||'') + (p.adresse ? ' — ' + p.adresse : '') + (p.siret ? ' — SIRET : ' + p.siret : ''), 15, footerY + 2, {size:7, color:[150,150,150]});
-  pdfText(doc, (p.telephone||'') + (p.email ? ' | ' + p.email : ''), 195, footerY + 7, {size:7, color:[150,150,150], align:'right'});
+  var nbPagesDevis = doc.internal.getNumberOfPages();
+  for (var pgDevis = 1; pgDevis <= nbPagesDevis; pgDevis++) {
+    doc.setPage(pgDevis);
+    pdfRect(doc, 0, footerY - 3, 210, 15, [245,247,250]);
+    pdfText(doc, (p.nom_societe||'') + (p.adresse ? ' — ' + p.adresse : '') + (p.siret ? ' — SIRET : ' + p.siret : ''), 15, footerY + 2, {size:7, color:[150,150,150]});
+    pdfText(doc, (p.telephone||'') + (p.email ? ' | ' + p.email : ''), 195, footerY + 7, {size:7, color:[150,150,150], align:'right'});
+  }
 
   var _pdfFilename = 'Devis_' + (devis.numero || 'XXXX') + '_' + (devis.client_nom || '') + '.pdf';
   if (_returnBlob) return { blob: doc.output('blob'), filename: _pdfFilename };
@@ -411,7 +415,7 @@ function genererPDFFacture(facture, _returnBlob, opts) {
       y += 10;
 
       var adresse = lot.meme_adresse ? (facture.adresse_commune||'') : (lot.adresse||'');
-      if (adresse) { pdfText(doc, '📍 '+adresse, 18, y+4, {size:8.5,color:[60,60,60]}); y += 6; }
+      if (adresse) { pdfText(doc, 'Adresse : '+adresse, 18, y+4, {size:8.5,color:[60,60,60]}); y += 6; }
       if (lot.type_bien) { pdfText(doc, 'Type : '+lot.type_bien, 18, y+4, {size:8.5,color:[80,80,80]}); y += 6; }
 
       pdfRect(doc, 15, y, 180, 7, [240,253,244]);
@@ -549,11 +553,15 @@ function genererPDFFacture(facture, _returnBlob, opts) {
     }
   }
 
-  // Pied de page
+  // Pied de page (toutes les pages)
   var footerY = 285;
-  pdfRect(doc, 0, footerY - 3, 210, 15, [245,247,250]);
-  pdfText(doc, (p.nom_societe||'') + (p.adresse ? ' — ' + p.adresse : '') + (p.siret ? ' — SIRET : ' + p.siret : ''), 15, footerY + 2, {size:7, color:[150,150,150]});
-  pdfText(doc, (p.telephone||'') + (p.email ? ' | ' + p.email : ''), 195, footerY + 7, {size:7, color:[150,150,150], align:'right'});
+  var nbPagesFacture = doc.internal.getNumberOfPages();
+  for (var pgFacture = 1; pgFacture <= nbPagesFacture; pgFacture++) {
+    doc.setPage(pgFacture);
+    pdfRect(doc, 0, footerY - 3, 210, 15, [245,247,250]);
+    pdfText(doc, (p.nom_societe||'') + (p.adresse ? ' — ' + p.adresse : '') + (p.siret ? ' — SIRET : ' + p.siret : ''), 15, footerY + 2, {size:7, color:[150,150,150]});
+    pdfText(doc, (p.telephone||'') + (p.email ? ' | ' + p.email : ''), 195, footerY + 7, {size:7, color:[150,150,150], align:'right'});
+  }
   var _pdfFilename = 'Facture_' + (facture.numero_facture || 'XXXX') + '_' + (facture.client_nom || '') + '.pdf';
   if (_returnBlob) return { blob: doc.output('blob'), filename: _pdfFilename };
   doc.save(_pdfFilename);
@@ -733,11 +741,15 @@ function genererPDFSigne(devis) {
     }
   } catch(e) {}
 
-  // ── Pied de page ──
+  // ── Pied de page (toutes les pages) ──
   var footerY = 285;
-  pdfRect(doc, 0, footerY - 3, 210, 15, [245,247,250]);
-  pdfText(doc, (p.nom_societe||'') + (p.adresse ? ' — ' + p.adresse : '') + (p.siret ? ' — SIRET : ' + p.siret : ''), 15, footerY + 2, {size:7, color:[150,150,150]});
-  pdfText(doc, (p.telephone||'') + (p.email ? ' | ' + p.email : ''), 195, footerY + 7, {size:7, color:[150,150,150], align:'right'});
+  var nbPagesSigne = doc.internal.getNumberOfPages();
+  for (var pgSigne = 1; pgSigne <= nbPagesSigne; pgSigne++) {
+    doc.setPage(pgSigne);
+    pdfRect(doc, 0, footerY - 3, 210, 15, [245,247,250]);
+    pdfText(doc, (p.nom_societe||'') + (p.adresse ? ' — ' + p.adresse : '') + (p.siret ? ' — SIRET : ' + p.siret : ''), 15, footerY + 2, {size:7, color:[150,150,150]});
+    pdfText(doc, (p.telephone||'') + (p.email ? ' | ' + p.email : ''), 195, footerY + 7, {size:7, color:[150,150,150], align:'right'});
+  }
 
   doc.save('DevisSigne_' + (devis.numero || 'XXXX') + '_' + (devis.client_nom || '') + '.pdf');
 }
@@ -918,9 +930,19 @@ function genererPDFDevisSpecial(devis, returnBlob, opts) {
     var qte          = Math.max(1, parseInt(lot.quantite)||1);
     var diagsParBien = diags.filter(function(d){ return FORFAITS_UNIQUES.indexOf(d) === -1; });
     var diagsForfait = diags.filter(function(d){ return FORFAITS_UNIQUES.indexOf(d) !== -1; });
-    var subParBien   = diagsParBien.reduce(function(s,d){ return s+(parseFloat(tm[d])||0); }, 0);
+    // A1 fix: reproduire la logique prélèvements (qte propre) du bloc détail
+    var subParBien   = 0; var subPrelev = 0;
+    diagsParBien.forEach(function(d) {
+      var tv = parseFloat(tm[d]) || 0;
+      if (_PREV_QTE.indexOf(d) >= 0) {
+        var dq = Math.max(1, parseInt((lot.qte_manuels && lot.qte_manuels[d]) || 1));
+        subPrelev += tv * dq;
+      } else {
+        subParBien += tv;
+      }
+    });
     var subForfait   = diagsForfait.reduce(function(s,d){ return s+(parseFloat(tm[d])||0); }, 0);
-    var calcTotal    = subParBien * qte + subForfait;
+    var calcTotal    = subParBien * qte + subPrelev + subForfait;
     var remise       = parseFloat(lot.remise) || 0;
     var apresRemise  = Math.max(0, calcTotal - remise);
     var manuel       = parseFloat(lot.total_manuel_ht) || 0;
@@ -992,9 +1014,13 @@ function genererPDFDevisSpecial(devis, returnBlob, opts) {
 
   // ── Pied de page ──
   var footerY = 285;
-  pdfRect(doc, 0, footerY-3, 210, 15, [245,247,250]);
-  pdfText(doc, (p.nom_societe||'')+(p.adresse?' — '+p.adresse:'')+(p.siret?' — SIRET : '+p.siret:''), 15, footerY+2, {size:7,color:[150,150,150]});
-  pdfText(doc, (p.telephone||'')+(p.email?' | '+p.email:''), 195, footerY+7, {size:7,color:[150,150,150],align:'right'});
+  var nbPagesSpecial = doc.internal.getNumberOfPages();
+  for (var pgSpecial = 1; pgSpecial <= nbPagesSpecial; pgSpecial++) {
+    doc.setPage(pgSpecial);
+    pdfRect(doc, 0, footerY-3, 210, 15, [245,247,250]);
+    pdfText(doc, (p.nom_societe||'')+(p.adresse?' — '+p.adresse:'')+(p.siret?' — SIRET : '+p.siret:''), 15, footerY+2, {size:7,color:[150,150,150]});
+    pdfText(doc, (p.telephone||'')+(p.email?' | '+p.email:''), 195, footerY+7, {size:7,color:[150,150,150],align:'right'});
+  }
 
   var filename = 'DevisSpecial_'+(devis.numero||'XXXX')+'_'+(devis.client_nom||'')+'.pdf';
   if (returnBlob) {
@@ -1018,9 +1044,11 @@ function genererPDFDevisLibre(devis, returnBlob, opts) {
   if (opts.compressedLogo) { p = Object.assign({}, p); p.logo = opts.compressedLogo; }
   else if (opts.skipLogo)  { p = Object.assign({}, p); delete p.logo; }
 
-  var _tplCfg = PDF_TEMPLATES[p.pdf_template || 'standard'] || PDF_TEMPLATES.standard;
-  var _tplBg  = _tplCfg.bg || [240,240,240];
-  var _tplFg  = _tplCfg.fg;
+  var _tplCfg      = PDF_TEMPLATES[p.pdf_template || 'standard'] || PDF_TEMPLATES.standard;
+  var _tplBg       = _tplCfg.bg || [240,240,240];
+  var _tplFg       = _tplCfg.fg || [45,106,79];
+  var _tplDark     = Array.isArray(_tplBg) ? _tplBg.map(function(c){return Math.max(0,c-18);}) : [27,74,55];
+  var _tplTextOnBg = [255,255,255];
 
   // ── En-tête ──
   _pdfRenderHeader(doc, p.pdf_template || 'standard', p, 'DEVIS PERSONNALISÉ',
@@ -1030,17 +1058,20 @@ function genererPDFDevisLibre(devis, returnBlob, opts) {
   var y = 50;
 
   // ── Client ──
-  pdfRect(doc, 120, y, 75, 38, [245, 247, 250]);
+  pdfRect(doc, 120, y, 75, 46, [245, 247, 250]);
   pdfText(doc, 'CLIENT', 122, y + 6, {bold:true, size:9, color:[107,114,128]});
+  var _cyy = y + 13;
   if (devis.client_societe) {
-    pdfText(doc, devis.client_societe, 122, y + 13, {bold:true, size:10, color:[30,30,30]});
-    pdfText(doc, (devis.client_prenom||'')+' '+(devis.client_nom||''), 122, y+20, {size:8,color:[80,80,80]});
-    if (devis.client_tel)   pdfText(doc, 'Tel : '+devis.client_tel,   122, y+27, {size:8,color:[80,80,80]});
-    if (devis.client_email) pdfText(doc, devis.client_email,          122, y+33, {size:8,color:[80,80,80]});
+    pdfText(doc, devis.client_societe, 122, _cyy, {bold:true, size:10, color:[30,30,30]}); _cyy += 7;
+    pdfText(doc, ((devis.client_prenom||'')+' '+(devis.client_nom||'')).trim(), 122, _cyy, {size:8,color:[80,80,80]}); _cyy += 5;
+    if (devis.client_adresse) { pdfText(doc, devis.client_adresse, 122, _cyy, {size:8,color:[80,80,80]}); _cyy += 5; }
+    if (devis.client_tel)   { pdfText(doc, 'Tel : '+devis.client_tel,   122, _cyy, {size:8,color:[80,80,80]}); _cyy += 5; }
+    if (devis.client_email)   pdfText(doc, devis.client_email,          122, _cyy, {size:8,color:[80,80,80]});
   } else {
-    pdfText(doc, (devis.client_prenom||'')+' '+(devis.client_nom||''), 122, y+13, {bold:true,size:11,color:[30,30,30]});
-    if (devis.client_tel)   pdfText(doc, 'Tel : '+devis.client_tel,   122, y+20, {size:9,color:[80,80,80]});
-    if (devis.client_email) pdfText(doc, devis.client_email,          122, y+27, {size:9,color:[80,80,80]});
+    pdfText(doc, ((devis.client_prenom||'')+' '+(devis.client_nom||'')).trim(), 122, _cyy, {bold:true,size:11,color:[30,30,30]}); _cyy += 7;
+    if (devis.client_adresse) { pdfText(doc, devis.client_adresse, 122, _cyy, {size:8,color:[80,80,80]}); _cyy += 5; }
+    if (devis.client_tel)   { pdfText(doc, 'Tel : '+devis.client_tel,   122, _cyy, {size:9,color:[80,80,80]}); _cyy += 5; }
+    if (devis.client_email)   pdfText(doc, devis.client_email,          122, _cyy, {size:9,color:[80,80,80]});
   }
 
   // ── Objet / intitulé ──
@@ -1050,7 +1081,7 @@ function genererPDFDevisLibre(devis, returnBlob, opts) {
   intLines.forEach(function(line, i) {
     pdfText(doc, line, 15, y + 13 + i * 5.5, {size:9.5, color:[30,30,30], bold: i===0});
   });
-  if (devis.bien_adresse) pdfText(doc, '📍 '+devis.bien_adresse, 15, y + 13 + intLines.length * 5.5, {size:8.5, color:[80,80,80]});
+  if (devis.bien_adresse) pdfText(doc, 'Adresse : '+devis.bien_adresse, 15, y + 13 + intLines.length * 5.5, {size:8.5, color:[80,80,80]});
 
   y += 46;
   y = pdfAddLine(doc, y);
@@ -1058,7 +1089,7 @@ function genererPDFDevisLibre(devis, returnBlob, opts) {
   // ── Nombre de prélèvements (si renseigné) ──
   if (devis.nb_prelevements && parseInt(devis.nb_prelevements) > 0) {
     pdfRect(doc, 15, y, 180, 10, [237, 233, 254]);
-    pdfText(doc, '🔬 Nombre de prélèvements : '+devis.nb_prelevements, 18, y + 6.5, {bold:true, size:9, color:[91,33,182]});
+    pdfText(doc, 'Nb prélèvements : '+devis.nb_prelevements, 18, y + 6.5, {bold:true, size:9, color:[91,33,182]});
     y += 14;
   }
 
@@ -1120,16 +1151,16 @@ function genererPDFDevisLibre(devis, returnBlob, opts) {
     y += 7;
   }
 
-  var totalHt  = parseFloat(devis.total_ht) || Math.max(0, totalBrut - remiseEur);
+  var totalHt  = Math.max(0, totalBrut - remiseEur);  // A4: toujours recalculer depuis les lignes
   var tva      = parseFloat(devis.taux_tva) || 20;
   var totalTtc = totalHt * (1 + tva / 100);
 
   y = pdfAddLine(doc, y);
 
   // ── Total ──
-  pdfRect(doc, 100, y, 95, 12, _tplBg);
-  pdfText(doc, devis.statut_fiscal === 'TTC' ? 'TOTAL TTC' : 'TOTAL HT', 103, y + 8, {bold:true, size:11, color:_tplFg});
-  pdfText(doc, (devis.statut_fiscal === 'TTC' ? totalTtc : totalHt).toFixed(2)+' €', 193, y + 8, {bold:true, size:14, color:_tplFg, align:'right'});
+  pdfRect(doc, 100, y, 95, 12, _tplDark);
+  pdfText(doc, devis.statut_fiscal === 'TTC' ? 'TOTAL TTC' : 'TOTAL HT', 103, y + 8, {bold:true, size:11, color:_tplTextOnBg});
+  pdfText(doc, (devis.statut_fiscal === 'TTC' ? totalTtc : totalHt).toFixed(2)+' €', 193, y + 8, {bold:true, size:14, color:_tplTextOnBg, align:'right'});
   y += 14;
 
   if (devis.statut_fiscal !== 'TTC') {
@@ -1142,12 +1173,44 @@ function genererPDFDevisLibre(devis, returnBlob, opts) {
     y += 8;
   }
 
-  // ── Pied de page ──
+  // ── Mentions légales ──
+  if (p.mentions_legales && p.mentions_legales.trim()) {
+    if (y + 15 > 265) { doc.addPage(); y = 15; }
+    y += 8;
+    pdfText(doc, 'Mentions légales', 15, y, {bold:true,size:8,color:[107,114,128]}); y += 5;
+    doc.splitTextToSize(p.mentions_legales.trim(), 180).forEach(function(line) {
+      if (y + 5 > 265) { doc.addPage(); y = 15; }
+      pdfText(doc, line, 15, y, {size:8,color:[120,120,120]}); y += 4;
+    });
+  }
+
+  // ── Conditions de paiement ──
+  y += 4;
+  if (y + 15 > 265) { doc.addPage(); y = 15; }
+  pdfText(doc, 'Conditions de paiement', 15, y, {bold:true,size:9,color:_tplFg}); y += 6;
+  pdfText(doc, p.conditions_paiement||'Paiement à réception de facture', 15, y, {size:9,color:[80,80,80]}); y += 5;
+  if (p.rib_iban) { pdfText(doc, 'IBAN : '+p.rib_iban+(p.rib_bic?' | BIC : '+p.rib_bic:''), 15, y, {size:8,color:[100,100,100]}); y += 5; }
+
+  // ── Certification ──
+  if (p.num_certif || p.organisme_certif) {
+    y += 3;
+    if (y + 15 > 265) { doc.addPage(); y = 15; }
+    pdfText(doc, 'Certification', 15, y, {bold:true,size:9,color:_tplFg}); y += 6;
+    if (p.organisme_certif) { pdfText(doc, 'Certifié par : '+p.organisme_certif, 15, y, {size:9,color:[80,80,80]}); y += 5; }
+    if (p.num_certif)       { pdfText(doc, 'N° certification : '+p.num_certif,   15, y, {size:9,color:[80,80,80]}); y += 5; }
+    if (p.num_assurance)      pdfText(doc, 'Assurance RC Pro : '+p.num_assurance, 15, y, {size:9,color:[80,80,80]});
+  }
+
+  // ── Pied de page (toutes les pages) ──
   var footerY = 282;
-  pdfAddLine(doc, footerY - 3);
-  pdfText(doc, (p.nom_societe||'')+(p.siret?' — SIRET : '+p.siret:''), 15, footerY+3.5, {size:7, color:[150,150,150]});
-  pdfText(doc, (p.telephone||'')+(p.email?' | '+p.email:''), 193, footerY+3.5, {size:7, color:[150,150,150], align:'right'});
-  pdfText(doc, (p.adresse||''), 15, footerY+8, {size:7, color:[150,150,150]});
+  var nbPagesLibre = doc.internal.getNumberOfPages();
+  for (var pgLibre = 1; pgLibre <= nbPagesLibre; pgLibre++) {
+    doc.setPage(pgLibre);
+    pdfAddLine(doc, footerY - 3);
+    pdfText(doc, (p.nom_societe||'')+(p.siret?' — SIRET : '+p.siret:''), 15, footerY+3.5, {size:7, color:[150,150,150]});
+    pdfText(doc, (p.telephone||'')+(p.email?' | '+p.email:''), 193, footerY+3.5, {size:7, color:[150,150,150], align:'right'});
+    pdfText(doc, (p.adresse||''), 15, footerY+8, {size:7, color:[150,150,150]});
+  }
 
   var filename = 'DevisPersonnalise_'+(devis.numero||'XXXX')+'_'+(devis.client_nom||'')+'.pdf';
   if (returnBlob) {
@@ -1201,7 +1264,7 @@ function genererPDFFactureAcompte(facture, returnBlob, opts) {
     var ilines = doc.splitTextToSize(facture.intitule_mission, 100);
     ilines.forEach(function(line, i) { pdfText(doc, line, 15, y+20+i*5, {size:9, color:[80,80,80]}); });
   }
-  if (facture.bien_adresse)   pdfText(doc, '📍 '+facture.bien_adresse,     15, y+30, {size:8.5, color:[80,80,80]});
+  if (facture.bien_adresse)   pdfText(doc, 'Adresse : '+facture.bien_adresse,     15, y+30, {size:8.5, color:[80,80,80]});
   if (facture.numero) pdfText(doc, 'Réf. devis : '+facture.numero,          15, y+37, {size:8, color:[150,150,150]});
 
   y += 46;
@@ -1260,12 +1323,44 @@ function genererPDFFactureAcompte(facture, returnBlob, opts) {
     y += 20;
   }
 
-  // ── Pied de page ──
+  // ── Mentions légales ──
+  if (p.mentions_legales && p.mentions_legales.trim()) {
+    if (y + 15 > 265) { doc.addPage(); y = 15; }
+    y += 8;
+    pdfText(doc, 'Mentions légales', 15, y, {bold:true,size:8,color:[107,114,128]}); y += 5;
+    doc.splitTextToSize(p.mentions_legales.trim(), 180).forEach(function(line) {
+      if (y + 5 > 265) { doc.addPage(); y = 15; }
+      pdfText(doc, line, 15, y, {size:8,color:[120,120,120]}); y += 4;
+    });
+  }
+
+  // ── Conditions de paiement ──
+  y += 4;
+  if (y + 15 > 265) { doc.addPage(); y = 15; }
+  pdfText(doc, 'Conditions de paiement', 15, y, {bold:true,size:9,color:_tplFg}); y += 6;
+  pdfText(doc, p.conditions_paiement||'Paiement à réception de facture', 15, y, {size:9,color:[80,80,80]}); y += 5;
+  if (p.rib_iban) { pdfText(doc, 'IBAN : '+p.rib_iban+(p.rib_bic?' | BIC : '+p.rib_bic:''), 15, y, {size:8,color:[100,100,100]}); y += 5; }
+
+  // ── Certification ──
+  if (p.num_certif || p.organisme_certif) {
+    y += 3;
+    if (y + 15 > 265) { doc.addPage(); y = 15; }
+    pdfText(doc, 'Certification', 15, y, {bold:true,size:9,color:_tplFg}); y += 6;
+    if (p.organisme_certif) { pdfText(doc, 'Certifié par : '+p.organisme_certif, 15, y, {size:9,color:[80,80,80]}); y += 5; }
+    if (p.num_certif)       { pdfText(doc, 'N° certification : '+p.num_certif,   15, y, {size:9,color:[80,80,80]}); y += 5; }
+    if (p.num_assurance)      pdfText(doc, 'Assurance RC Pro : '+p.num_assurance, 15, y, {size:9,color:[80,80,80]});
+  }
+
+  // ── Pied de page (toutes les pages) ──
   var footerY = 282;
-  pdfAddLine(doc, footerY - 3);
-  pdfText(doc, (p.nom_societe||'')+(p.siret?' — SIRET : '+p.siret:''), 15, footerY+3.5, {size:7, color:[150,150,150]});
-  pdfText(doc, (p.telephone||'')+(p.email?' | '+p.email:''), 193, footerY+3.5, {size:7, color:[150,150,150], align:'right'});
-  pdfText(doc, (p.adresse||''), 15, footerY+8, {size:7, color:[150,150,150]});
+  var nbPagesAcompte = doc.internal.getNumberOfPages();
+  for (var pgAcompte = 1; pgAcompte <= nbPagesAcompte; pgAcompte++) {
+    doc.setPage(pgAcompte);
+    pdfAddLine(doc, footerY - 3);
+    pdfText(doc, (p.nom_societe||'')+(p.siret?' — SIRET : '+p.siret:''), 15, footerY+3.5, {size:7, color:[150,150,150]});
+    pdfText(doc, (p.telephone||'')+(p.email?' | '+p.email:''), 193, footerY+3.5, {size:7, color:[150,150,150], align:'right'});
+    pdfText(doc, (p.adresse||''), 15, footerY+8, {size:7, color:[150,150,150]});
+  }
 
   var filename = 'FactureAcompte_'+(facture.numero_facture||'XXXX')+'_'+(facture.client_nom||'')+'.pdf';
   if (returnBlob) {
