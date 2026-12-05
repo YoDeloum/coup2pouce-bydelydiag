@@ -67,7 +67,7 @@ exports.handler = async function(event) {
   // Vérifier taille des pièces jointes
   var totalAttachSize = attachments.reduce(function(s, a) { return s + (a.content ? a.content.length : 0); }, 0);
   console.log('[send-email] Nombre PJ:', attachments.length, '| Taille PJ base64:', Math.round(totalAttachSize/1024), 'Ko');
-  if (totalAttachSize > 4 * 1024 * 1024) { // > 4 Mo base64
+  if (totalAttachSize > 4 * 1024 * 1024) { // > ~3 Mo réels (base64 est ~33% plus lourd que le binaire)
     return {
       statusCode: 413,
       headers: { 'Access-Control-Allow-Origin': '*' },
