@@ -271,29 +271,38 @@ function envoyerMailRDVConfirme(mission) {
     }
   };
 
+  // ── A3 : chaîner Firestore + envoi mail (garantir le token avant envoi) ──
   fetch(FS_BASE + '/signatures/' + consentToken, {
     method:  'PATCH',
     headers: { 'Authorization': 'Bearer ' + fbToken, 'Content-Type': 'application/json' },
     body:    JSON.stringify(fsBody)
-  }).then(function() {
-    // Sauvegarder le token dans la mission locale
+  })
+  .then(function() {
+    // Firestore OK : sauvegarder le token dans la mission locale
+    // A7 : mission est une référence directe → missions[] est mis à jour
+    // localStorage.setItem déclenche la sync Firestore via l'intercepteur storage.js
     mission.consentement_token = consentToken;
     if (typeof missions !== 'undefined') {
       localStorage.setItem('dd_missions', JSON.stringify(missions));
     }
-  }).catch(function(e) {
-    console.warn('[Consentement] Erreur Firestore :', e);
-  });
-
-  // ── Envoi du mail ──
-  fetch('/.netlify/functions/send-email', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      to: to, subject: subject, html: html, attachments: attachments,
-      fromName: societe, fromEmail: 'noreply@coup2pouce-pro.fr', replyTo: p.email || '',
-      cc: p.email || localStorage.getItem('fb_email') || ''
-    })
+  })
+  .catch(function(e) {
+    // Firestore KO : le mail est quand même envoyé (dégradé) mais le lien
+    // consentement risque de ne pas fonctionner — tracé en console
+    console.warn('[Consentement] Erreur sauvegarde Firestore :', e);
+  })
+  .then(function() {
+    // Dans tous les cas, envoyer le mail après tentative Firestore
+    if (btn) btn.textContent = '⏳ Envoi en cours...';
+    return fetch('/.netlify/functions/send-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        to: to, subject: subject, html: html, attachments: attachments,
+        fromName: societe, fromEmail: 'noreply@coup2pouce-pro.fr', replyTo: p.email || '',
+        cc: p.email || localStorage.getItem('fb_email') || ''
+      })
+    });
   })
   .then(function(res) { return res.json(); })
   .then(function(data) {
@@ -320,7 +329,8 @@ function _genererTokenConsentement() {
 }
 
 /**
- * Mail envoi rapport — ouvre la boite mail + télécharge la facture PAYÉE
+ * Mail envoi rapport — A4 : migration ouvrirMail() → Netlify Function + Resend
+ * PDF facture PAYÉE joint automatiquement + CC utilisateur
  */
 function envoyerMailRapport(mission) {
   if (!mission) { alert('Mission introuvable.'); return; }
@@ -329,35 +339,111 @@ function envoyerMailRapport(mission) {
   var societe = p.nom_societe || 'DELY DIAG';
   var prenom  = mission.prenom || mission.client_prenom || '';
   var adresse = mission.adresse || mission.bien_adresse || '';
-  var to      = mission.email || mission.client_email || '';
-  var diags   = (mission.diags || []).join(', ') || 'diagnostics immobiliers';
+  var to      = mission.email  || mission.client_email  || '';
 
-  // Télécharger la facture PAYÉE si disponible
-  if (mission.facture_id !== undefined || mission.numero_facture) {
-    var allFact = typeof getAllFactures === 'function' ? getAllFactures() : [];
-    var facture = allFact.find(function(f) {
-      return f.statut === 'Payé' && (f.numero_facture === mission.numero_facture ||
-        (f.client_nom||'').toLowerCase() === (mission.nom||mission.client_nom||'').toLowerCase());
-    });
-    if (facture) {
-      if (typeof genererPDFFacture === 'function') genererPDFFacture(facture);
-    }
+  if (!to) {
+    alert('Renseigne l\'email du client dans la mission avant d\'envoyer.');
+    return;
   }
 
-  // Ouvrir la boite mail pré-remplie
-  var subject = 'Vos rapports de diagnostic — ' + adresse;
-  var body = 'Bonjour ' + prenom + ',\n\n'
-    + 'Veuillez trouver ci-joint vos rapports de diagnostic immobilier '
-    + 'relatifs au bien situé au ' + adresse + '.\n\n'
-    + 'Diagnostics réalisés : ' + diags + '\n\n'
-    + 'Vous trouverez également en pièce jointe votre facture acquittée.\n\n'
-    + 'Nous restons disponibles pour toute question.\n\n'
-    + 'Cordialement,\n'
-    + (p.nom_responsable || societe) + '\n'
-    + (p.telephone || '') + '\n'
-    + (p.email || '');
+  var btn = document.querySelector('[onclick*="envoyerMailRapport"]');
+  if (btn) { btn.textContent = '⏳ Préparation...'; btn.disabled = true; }
 
-  ouvrirMail({ to: to, subject: subject, body: body });
+  // Trouver la facture PAYÉE liée à cette mission
+  var facture = null;
+  if (mission.facture_id !== undefined || mission.numero_facture) {
+    var allFact = typeof getAllFactures === 'function' ? getAllFactures() : [];
+    facture = allFact.find(function(f) {
+      return f.statut === 'Payé' && (f.numero_facture === mission.numero_facture ||
+        (f.client_nom||'').toLowerCase() === (mission.nom||mission.client_nom||'').toLowerCase());
+    }) || null;
+  }
+
+  var subject = 'Vos rapports de diagnostic — ' + adresse;
+
+  // Liste diagnostics HTML
+  var diagsListHtml = (mission.diags || []).map(function(d) {
+    return '<li style="padding:3px 0">' + d + '</li>';
+  }).join('') || '<li style="padding:3px 0">Diagnostics immobiliers</li>';
+
+  // Corps HTML email
+  var html = '<div style="font-family:sans-serif;max-width:600px;margin:0 auto">'
+    + '<div style="background:#1B4332;padding:24px 32px;border-radius:8px 8px 0 0">'
+    + '<h1 style="color:#fff;margin:0;font-size:20px">' + societe + '</h1>'
+    + (p.telephone ? '<p style="color:#A7F3D0;margin:4px 0;font-size:13px">' + p.telephone + '</p>' : '')
+    + (p.email    ? '<p style="color:#A7F3D0;margin:4px 0;font-size:13px">' + p.email    + '</p>' : '')
+    + '</div>'
+    + '<div style="background:#F9FAFB;padding:28px 32px;border:1px solid #E5E7EB;border-top:none">'
+    + '<p style="font-size:15px;color:#111827">Bonjour ' + prenom + ',</p>'
+    + '<p style="color:#374151">Votre prestation de diagnostic immobilier au <strong>' + adresse + '</strong> est à présent terminée.</p>'
+    + '<p style="color:#374151">Vous trouverez ci-joint votre facture acquittée' + (facture ? ' (N° ' + (facture.numero_facture||'') + ')' : '') + '. Vos rapports de diagnostic vous seront transmis selon les modalités convenues.</p>'
+    + '<h3 style="color:#2D6A4F;font-size:14px;margin:16px 0 8px">Diagnostics réalisés :</h3>'
+    + '<ul style="margin:0;padding-left:20px;font-size:13px">' + diagsListHtml + '</ul>'
+    + (facture
+      ? '<div style="background:#F0FDF4;border:1.5px solid #6EE7B7;border-radius:8px;padding:14px 16px;margin:20px 0">'
+        + '<p style="margin:0 0 4px;font-size:12px;color:#6B7280">Facture</p>'
+        + '<p style="margin:0;font-size:16px;font-weight:700;color:#1B4332">N° ' + (facture.numero_facture||'') + ' — PAYÉE</p>'
+        + (facture.date_paiement ? '<p style="margin:4px 0 0;font-size:12px;color:#065F46">Réglée le ' + new Date(facture.date_paiement).toLocaleDateString('fr-FR') + (facture.mode_paiement ? ' — ' + facture.mode_paiement : '') + '</p>' : '')
+        + '</div>'
+      : '')
+    + '<p style="color:#374151;margin-top:24px">Nous restons disponibles pour toute question.<br><br>Cordialement,<br><strong>' + (p.nom_responsable || societe) + '</strong>'
+    + (p.telephone ? '<br>' + p.telephone : '')
+    + (p.email ? '<br>' + p.email : '') + '</p>'
+    + '</div>'
+    + '<div style="padding:12px 32px;font-size:11px;color:#9ca3af;border:1px solid #E5E7EB;border-top:none;border-radius:0 0 8px 8px;background:#fff">'
+    + societe + (p.adresse ? ' — ' + p.adresse : '') + (p.siret ? ' — SIRET : ' + p.siret : '')
+    + '</div>'
+    + '</div>';
+
+  // Générer PDF de la facture PAYÉE via jsPDF (si disponible)
+  _compressLogoForEmail(p.logo, function(compressedLogo) {
+    var pdfResult = null;
+    if (facture && typeof genererPDFFacture === 'function') {
+      pdfResult = genererPDFFacture(facture, true, compressedLogo ? { compressedLogo: compressedLogo } : { skipLogo: true });
+    }
+
+    function _doSendRapport(attachments) {
+      if (btn) btn.textContent = '⏳ Envoi en cours...';
+      fetch('/.netlify/functions/send-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          to: to, subject: subject, html: html, attachments: attachments,
+          fromName: societe, fromEmail: 'noreply@coup2pouce-pro.fr',
+          replyTo: p.email || '', cc: p.email || localStorage.getItem('fb_email') || ''
+        })
+      })
+      .then(function(res) {
+        var status = res.status;
+        return res.text().then(function(t) { return { status: status, text: t }; });
+      })
+      .then(function(r) {
+        if (btn) { btn.textContent = '📧 Envoyer rapport'; btn.disabled = false; }
+        var data;
+        try { data = JSON.parse(r.text); } catch(e) { throw new Error('HTTP ' + r.status + ' — ' + r.text.substring(0, 200)); }
+        if (data && data.success) {
+          alert('✅ Mail envoyé à ' + to + (attachments.length > 0 ? ' avec la facture en pièce jointe.' : '.'));
+        } else {
+          alert('⚠️ Erreur envoi : ' + (data && data.error ? data.error : JSON.stringify(data)));
+        }
+      })
+      .catch(function(err) {
+        if (btn) { btn.textContent = '📧 Envoyer rapport'; btn.disabled = false; }
+        alert('❌ Erreur réseau : ' + err.message);
+      });
+    }
+
+    if (pdfResult && pdfResult.blob) {
+      var reader = new FileReader();
+      reader.onload = function(e) {
+        var b64 = e.target.result.split(',')[1];
+        _doSendRapport([{ filename: 'Facture_' + (facture.numero_facture || '') + '.pdf', content: b64 }]);
+      };
+      reader.readAsDataURL(pdfResult.blob);
+    } else {
+      _doSendRapport([]);
+    }
+  });
 }
 
 /**
@@ -395,7 +481,7 @@ function envoyerRelanceFacture(facture) {
     + '<p style="margin:0 0 6px;font-size:16px;font-weight:800;color:#92400E">💶 ' + montant + '</p>'
     + (facture.date_facture ? '<p style="margin:0;font-size:12px;color:#B45309">Date : ' + new Date(facture.date_facture).toLocaleDateString('fr-FR') + '</p>' : '')
     + '</div>'
-    + (p.iban ? '<p style="color:#374151;font-size:13px">🏦 <strong>Virement bancaire :</strong><br/>IBAN : ' + p.iban + '</p>' : '')
+    + (p.rib_iban ? '<p style="color:#374151;font-size:13px">🏦 <strong>Virement bancaire :</strong><br/>IBAN : ' + p.rib_iban + (p.rib_bic ? ' &mdash; BIC : ' + p.rib_bic : '') + '</p>' : '')
     + (p.lien_paiement ? '<p style="color:#374151;font-size:13px">💳 <strong>Paiement en ligne :</strong> <a href="' + p.lien_paiement + '">' + p.lien_paiement + '</a></p>' : '')
     + '<p style="color:#6B7280;font-size:13px;margin-top:20px">N\'hésitez pas à nous contacter si vous avez la moindre question.</p>'
     + '<p style="color:#374151;margin-top:20px">Cordialement,<br/><strong>' + (p.nom_responsable || societe) + '</strong><br/>'
@@ -428,7 +514,8 @@ function envoyerRelanceFacture(facture) {
     .then(function(res) { return res.text().then(function(t) { return { status: res.status, text: t }; }); })
     .then(function(r) {
       if (btn) { btn.textContent = '🔔 Relancer le client'; btn.disabled = false; }
-      var data = JSON.parse(r.text);
+      var data;
+      try { data = JSON.parse(r.text); } catch(e) { throw new Error('HTTP ' + r.status + ' — ' + r.text.substring(0, 200)); }
       if (data && data.success) alert('✅ Relance envoyée à ' + to + ' avec la facture en pièce jointe !');
       else alert('⚠️ Erreur : ' + (data && data.error ? data.error : r.text));
     })
