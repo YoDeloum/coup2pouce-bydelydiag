@@ -804,7 +804,7 @@ document.addEventListener('DOMContentLoaded', function() {
       setTimeout(function() {
         // Ouvrir la liste des devis
         if (typeof openDevis === 'function') openDevis();
-        // openDevis() appelle déjà verifierToutesSignaturesDevisAuto() — la liste se met à jour
+        // La vérification des signatures se fait via le bouton 🔄 dans la liste des devis
       }, 400);
     }
   });
