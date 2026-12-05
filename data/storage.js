@@ -14,9 +14,7 @@ var _FS_KEYS = [
   'dd_logo_compressed',   // Logo compressé stocké séparément (base64 JPEG ≤ 100 Ko)
   'dd_tarifs',
   'dd_grille_tarifaire',
-  'dd_devis_list',
-  'dd_missions',
-  'dd_factures_list',
+  // dd_missions, dd_devis_list, dd_factures_list → voir _FS_COL_MAP (document-par-document, plus bas)
   // dd_docs_reglementaires : exclu de _FS_KEYS → stockage fractionné (un sous-doc Firestore par PDF)
   'dd_avatar',
   'dd_avatar_color',
@@ -41,21 +39,51 @@ var _FS_KEYS = [
   'dd_agent_own_profil'
 ];
 
+// ─── Map : clé localStorage → nom de sous-collection Firestore (document-par-document) ───
+var _FS_COL_MAP = {
+  'dd_missions':      'missions',
+  'dd_devis_list':    'devis',
+  'dd_factures_list': 'factures'
+};
+
+// ─── Génération d'identifiant unique ───
+function _genId() {
+  return Date.now().toString(36) + '-' + Math.random().toString(36).substr(2, 8);
+}
+
+// ─── Cache mémoire (compare l'état précédent pour détecter ajouts/modifications/suppressions) ───
+var _prevCaches = { missions: null, devis: null, factures: null };
+(function() {
+  try { _prevCaches.missions  = JSON.parse(localStorage.getItem('dd_missions')      || '[]'); } catch(e) { _prevCaches.missions  = []; }
+  try { _prevCaches.devis     = JSON.parse(localStorage.getItem('dd_devis_list')    || '[]'); } catch(e) { _prevCaches.devis     = []; }
+  try { _prevCaches.factures  = JSON.parse(localStorage.getItem('dd_factures_list') || '[]'); } catch(e) { _prevCaches.factures  = []; }
+})();
+
 var _lsSetItem = Storage.prototype.setItem;
 
 // ─── Interception localStorage.setItem ───
 Storage.prototype.setItem = function(key, value) {
   _lsSetItem.call(this, key, value);
-  if (this === localStorage && _FS_KEYS.indexOf(key) !== -1) {
-    _fsPush(key, value);
-  }
-  // Docs réglementaires : stockage fractionné (un PDF = un sous-doc Firestore)
-  if (this === localStorage && key === 'dd_docs_reglementaires') {
-    _fsSplitAndPushDocs(value);
-  }
-  // Sync créneaux publics pour les prescripteurs quand les missions changent
-  if (this === localStorage && key === 'dd_missions') {
-    if (typeof updatePublicSlots === 'function') updatePublicSlots();
+  if (this === localStorage) {
+    // Clés légères → document principal Firestore
+    if (_FS_KEYS.indexOf(key) !== -1) {
+      _fsPush(key, value);
+    }
+    // Docs réglementaires : stockage fractionné (un PDF = un sous-doc Firestore)
+    if (key === 'dd_docs_reglementaires') {
+      _fsSplitAndPushDocs(value);
+    }
+    // Collections document-par-document (missions / devis / factures)
+    if (key === 'dd_missions') {
+      _fsSyncCollection('missions', value);
+      if (typeof updatePublicSlots === 'function') updatePublicSlots();
+    }
+    if (key === 'dd_devis_list') {
+      _fsSyncCollection('devis', value);
+    }
+    if (key === 'dd_factures_list') {
+      _fsSyncCollection('factures', value);
+    }
   }
 };
 
@@ -188,11 +216,13 @@ function _reassembleDocsFromCloud() {
 // Clés volumineuses → sous-collection userdata_big (1 document Firestore par clé)
 // Les 4 docs réglementaires sont stockés individuellement pour ne pas dépasser 1 Mo chacun
 var _FS_DOC_IDS  = ['consentement', 'cgv', 'cgi', 'doc_mission'];
-var _FS_BIG_KEYS = ['dd_devis_list', 'dd_missions', 'dd_factures_list',
-                    'dd_doc_consentement', 'dd_doc_cgv', 'dd_doc_cgi', 'dd_doc_mission',
-                    // Agent commercial — stockage sous le compte de l'agent
-                    'dd_agent_profiles', 'dd_agent_devis',
-                    'dd_agent_comm_factures', 'dd_agent_own_profil'];
+var _FS_BIG_KEYS = [
+  // dd_missions, dd_devis_list, dd_factures_list → voir _FS_COL_MAP (document-par-document, plus bas)
+  'dd_doc_consentement', 'dd_doc_cgv', 'dd_doc_cgi', 'dd_doc_mission',
+  // Agent commercial — stockage sous le compte de l'agent
+  'dd_agent_profiles', 'dd_agent_devis',
+  'dd_agent_comm_factures', 'dd_agent_own_profil'
+];
 var _FS_BIG_COL  = 'https://firestore.googleapis.com/v1/projects/' + _FS_PROJECT + '/databases/(default)/documents/userdata_big/';
 
 function _fsPushBig(uid, token, key, value) {
@@ -305,9 +335,9 @@ function _processSync(data, uid, callback) {
   if (callback) callback();
 }
 
-// ─── Lecture des clés volumineuses depuis userdata_big ───
+// ─── Lecture des clés volumineuses depuis userdata_big (agent + docs réglementaires) ───
 function _doSyncBig(uid, token, callback) {
-  // Lit les 3 sous-documents (dd_devis_list, dd_missions, dd_factures_list)
+  // Lit les sous-documents agent + docs réglementaires (missions/devis/factures gérées par _doSyncCollections)
   var pending = _FS_BIG_KEYS.length;
   if (pending === 0) { if (callback) callback(); return; }
   _FS_BIG_KEYS.forEach(function(key) {
@@ -342,7 +372,7 @@ function _doSync(uid, token, callback) {
           _processSync(d, uid, function() {
             _doSyncBig(uid, newToken, function() {
               _reassembleDocsFromCloud();
-              if (callback) callback();
+              _migrationCheck(uid, newToken, callback);  // migration one-shot + sync collections
             });
           });
         })
@@ -353,7 +383,7 @@ function _doSync(uid, token, callback) {
     _processSync(data, uid, function() {
       _doSyncBig(uid, token, function() {
         _reassembleDocsFromCloud();
-        if (callback) callback();
+        _migrationCheck(uid, token, callback);  // migration one-shot + sync collections
       });
     });
   })
@@ -377,6 +407,16 @@ function forcerSyncCloud(btn) {
   // Docs réglementaires : envoi fractionné (un PDF par sous-doc Firestore)
   var docsVal = localStorage.getItem('dd_docs_reglementaires');
   if (docsVal) { _fsSplitAndPushDocs(docsVal); pushed++; }
+
+  // Collections document-par-document (missions / devis / factures)
+  var _colMap = { missions: 'dd_missions', devis: 'dd_devis_list', factures: 'dd_factures_list' };
+  ['missions', 'devis', 'factures'].forEach(function(colName) {
+    var list = [];
+    try { list = JSON.parse(localStorage.getItem(_colMap[colName]) || '[]'); } catch(e) {}
+    list.forEach(function(r) {
+      if (r && r.id) { _fsPushRecord(colName, r, uid, token); pushed++; }
+    });
+  });
 
   // Sync aussi les créneaux publics (inclut les tarifs pour les prescripteurs)
   if (typeof updatePublicSlots === 'function') updatePublicSlots();
@@ -403,4 +443,210 @@ function syncFromFirestore(callback) {
     return;
   }
   _doSync(uid, token, callback);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// COLLECTIONS DOCUMENT-PAR-DOCUMENT
+// Architecture : userdata_big/{uid}/{missions|devis|factures}/{id}
+// Chaque enregistrement = 1 document Firestore indépendant
+// Garantit qu'aucun appareil ne peut écraser les données d'un autre
+// ═══════════════════════════════════════════════════════════════════════════
+
+// ─── Synchronisation collection (détecte nouveaux / modifiés / supprimés) ───
+function _fsSyncCollection(colName, newJSON) {
+  var uid   = localStorage.getItem('fb_uid');
+  var token = localStorage.getItem('fb_token');
+  if (!uid || !token) return;
+
+  var newList  = [];
+  var prevList = _prevCaches[colName] || [];
+
+  try { newList = JSON.parse(newJSON || '[]'); } catch(e) { return; }
+
+  // Index des enregistrements précédents (par id)
+  var prevMap = {};
+  prevList.forEach(function(r) { if (r && r.id) prevMap[r.id] = r; });
+
+  // Pousser les enregistrements nouveaux ou modifiés
+  newList.forEach(function(r) {
+    if (!r || !r.id) return; // Sans id → ignoré (sera attribué au prochain enregistrement)
+    var prev = prevMap[r.id];
+    if (!prev || (r.updatedAt || 0) !== (prev.updatedAt || 0)) {
+      _fsPushRecord(colName, r, uid, token);
+    }
+  });
+
+  // Marquer les enregistrements supprimés (tombstone)
+  var newMap = {};
+  newList.forEach(function(r) { if (r && r.id) newMap[r.id] = true; });
+  prevList.forEach(function(r) {
+    if (r && r.id && !newMap[r.id]) {
+      _fsMarkDeleted(colName, r.id, uid, token);
+    }
+  });
+
+  // Mettre à jour le cache en mémoire
+  _prevCaches[colName] = newList.slice();
+}
+
+// ─── Écriture d'un enregistrement dans une sous-collection Firestore ───
+function _fsPushRecord(colName, record, uid, token) {
+  if (!record || !record.id) return;
+  var url = _FS_BIG_COL + uid + '/' + colName + '/' + record.id;
+  var fields = {
+    data:      { stringValue: JSON.stringify(record) },
+    id:        { stringValue: record.id },
+    updatedAt: { integerValue: String(record.updatedAt || Date.now()) },
+    deleted:   { booleanValue: false }
+  };
+  var opts = {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+    body: JSON.stringify({ fields: fields })
+  };
+  fetch(url, opts).then(function(res) {
+    if (res.status === 401 || res.status === 403) {
+      _fsRefreshToken(function(t) {
+        if (!t) { _fsSyncStatus(false, colName + '/' + record.id); return; }
+        opts.headers['Authorization'] = 'Bearer ' + t;
+        fetch(url, opts).then(function(r2) {
+          _fsSyncStatus(r2.ok, colName + '/' + record.id);
+        }).catch(function() { _fsSyncStatus(false, colName + '/' + record.id); });
+      });
+    } else {
+      _fsSyncStatus(res.ok, colName + '/' + record.id);
+    }
+  }).catch(function() { _fsSyncStatus(false, colName + '/' + record.id); });
+}
+
+// ─── Tombstone : marquer un enregistrement supprimé dans Firestore ───
+function _fsMarkDeleted(colName, id, uid, token) {
+  var url = _FS_BIG_COL + uid + '/' + colName + '/' + id;
+  var fields = {
+    id:        { stringValue: id },
+    deleted:   { booleanValue: true },
+    updatedAt: { integerValue: String(Date.now()) }
+  };
+  fetch(url, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+    body: JSON.stringify({ fields: fields })
+  }).catch(function() {});
+}
+
+// ─── Traitement d'une collection reçue depuis Firestore ───
+function _doSyncCollections_process(colName, lsKey, data) {
+  if (!data || !data.documents) return; // Collection inexistante ou vide → ne pas écraser
+  if (data.documents.length === 0) return;
+  var records = [];
+  data.documents.forEach(function(doc) {
+    if (!doc.fields) return;
+    // Exclure les enregistrements marqués supprimés (tombstone)
+    if (doc.fields.deleted && doc.fields.deleted.booleanValue === true) return;
+    if (doc.fields.data && doc.fields.data.stringValue) {
+      try { records.push(JSON.parse(doc.fields.data.stringValue)); } catch(e) {}
+    }
+  });
+  if (records.length === 0) return;
+  // Trier par updatedAt croissant pour ordre stable et reproductible
+  records.sort(function(a, b) { return (a.updatedAt || 0) - (b.updatedAt || 0); });
+  _lsSetItem.call(localStorage, lsKey, JSON.stringify(records));
+  _prevCaches[colName] = records.slice();
+}
+
+// ─── Lecture des sous-collections depuis Firestore ───
+function _doSyncCollections(uid, token, callback) {
+  var colNames = ['missions', 'devis', 'factures'];
+  var lsKeys   = { missions: 'dd_missions', devis: 'dd_devis_list', factures: 'dd_factures_list' };
+  var pending  = colNames.length;
+
+  colNames.forEach(function(colName) {
+    var url = _FS_BIG_COL + uid + '/' + colName + '?pageSize=1000';
+    fetch(url, { headers: { 'Authorization': 'Bearer ' + token } })
+    .then(function(res) { return res.json(); })
+    .then(function(data) {
+      _doSyncCollections_process(colName, lsKeys[colName], data);
+      if (--pending === 0 && callback) callback();
+    })
+    .catch(function() {
+      if (--pending === 0 && callback) callback();
+    });
+  });
+}
+
+// ─── ID déterministe pour la migration (évite les doublons inter-appareils) ───
+function _migrationId(record, idx) {
+  var base = record.savedAt || record.numero || record.numero_facture || '';
+  if (base) return 'mig-' + base.replace(/[^a-zA-Z0-9]/g, '').substr(0, 28);
+  return 'mig-idx-' + String(idx).padStart(4, '0');
+}
+
+// ─── Migration one-shot : ancien format (clé unique) → document-par-document ───
+function _fsMigrateCollections(uid, token, callback) {
+  var cols = [
+    { lsKey: 'dd_missions',      colName: 'missions',  fsKey: 'dd_missions'      },
+    { lsKey: 'dd_devis_list',    colName: 'devis',     fsKey: 'dd_devis_list'    },
+    { lsKey: 'dd_factures_list', colName: 'factures',  fsKey: 'dd_factures_list' }
+  ];
+  var pending = cols.length;
+
+  cols.forEach(function(col) {
+    // Lire l'ancien format depuis Firestore (userdata_big/{uid}/keys/{key})
+    fetch(_FS_BIG_COL + uid + '/keys/' + col.fsKey, {
+      headers: { 'Authorization': 'Bearer ' + token }
+    })
+    .then(function(res) { return res.json(); })
+    .then(function(doc) {
+      var list = [];
+      if (doc && doc.fields && doc.fields.data && doc.fields.data.stringValue) {
+        try { list = JSON.parse(doc.fields.data.stringValue); } catch(e) {}
+      }
+      // Fallback : lire depuis localStorage si Firestore vide ou inaccessible
+      if (!Array.isArray(list) || list.length === 0) {
+        try { list = JSON.parse(localStorage.getItem(col.lsKey) || '[]'); } catch(e) { list = []; }
+      }
+      _fsMigrateCollections_process(col, list, uid, token);
+      if (--pending === 0 && callback) callback();
+    })
+    .catch(function() {
+      // Échec lecture Firestore → migrer depuis localStorage
+      var list = [];
+      try { list = JSON.parse(localStorage.getItem(col.lsKey) || '[]'); } catch(e) {}
+      _fsMigrateCollections_process(col, list, uid, token);
+      if (--pending === 0 && callback) callback();
+    });
+  });
+}
+
+function _fsMigrateCollections_process(col, list, uid, token) {
+  if (!Array.isArray(list)) list = [];
+  var now = Date.now();
+  // Assigner des IDs déterministes + updatedAt si absent
+  list.forEach(function(record, idx) {
+    if (!record) return;
+    if (!record.id)        record.id        = _migrationId(record, idx);
+    if (!record.updatedAt) record.updatedAt = now - (list.length - idx); // ordre préservé
+  });
+  // Sauvegarder localement avec les ids
+  _lsSetItem.call(localStorage, col.lsKey, JSON.stringify(list));
+  _prevCaches[col.colName] = list.slice();
+  // Pousser chaque enregistrement individuellement vers Firestore
+  list.forEach(function(record) {
+    if (record && record.id) _fsPushRecord(col.colName, record, uid, token);
+  });
+}
+
+// ─── Vérification + exécution de la migration (one-shot par appareil) ───
+function _migrationCheck(uid, token, callback) {
+  if (localStorage.getItem('dd_migration_v2') === 'done') {
+    // Déjà migré sur cet appareil → sync collections directement
+    _doSyncCollections(uid, token, callback);
+    return;
+  }
+  // Lancer la migration one-shot
+  _fsMigrateCollections(uid, token, function() {
+    _lsSetItem.call(localStorage, 'dd_migration_v2', 'done');
+    // Lire les collections depuis Firestore pour vérifier la cohérence
+    _doSyncCollections(uid, token, callback);
+  });
 }
