@@ -777,8 +777,18 @@ function getDevisFormData() {
 function saveDevisForm() {
   var data = getDevisFormData();
   var list = getAllDevis();
-  if (_devisEdit !== null) list[_devisEdit] = data;
-  else { list.push(data); _devisEdit = list.length - 1; }
+  if (_devisEdit !== null) {
+    // Préserver l'id existant (lire depuis localStorage qui est toujours à jour après sync)
+    var existing = list[_devisEdit] || {};
+    data.id        = existing.id        || _genId();
+    data.updatedAt = Date.now();
+    list[_devisEdit] = data;
+  } else {
+    data.id        = _genId();
+    data.updatedAt = Date.now();
+    list.push(data);
+    _devisEdit = list.length - 1;
+  }
   saveAllDevis(list);
   var btn = document.querySelector('.devis-btn-primary');
   if (btn) { btn.textContent = '✅ Enregistré !'; btn.style.background = '#22C55E'; }
@@ -1595,8 +1605,17 @@ function getSpecialFormData() {
 function saveDevisSpecialForm() {
   var data = getSpecialFormData();
   var list = getAllDevis();
-  if (_devisEdit !== null) list[_devisEdit] = data;
-  else { list.push(data); _devisEdit = list.length - 1; }
+  if (_devisEdit !== null) {
+    var existing = list[_devisEdit] || {};
+    data.id        = existing.id        || _genId();
+    data.updatedAt = Date.now();
+    list[_devisEdit] = data;
+  } else {
+    data.id        = _genId();
+    data.updatedAt = Date.now();
+    list.push(data);
+    _devisEdit = list.length - 1;
+  }
   saveAllDevis(list);
   var btn = document.querySelector('.devis-btn-primary');
   if (btn) { btn.textContent = '✅ Enregistré !'; btn.style.background = '#22C55E'; }
@@ -1781,8 +1800,17 @@ function saveDevisLibreForm() {
     return;
   }
   var list = getAllDevis();
-  if (_devisEdit !== null) list[_devisEdit] = data;
-  else { list.push(data); _devisEdit = list.length - 1; }
+  if (_devisEdit !== null) {
+    var existing = list[_devisEdit] || {};
+    data.id        = existing.id        || _genId();
+    data.updatedAt = Date.now();
+    list[_devisEdit] = data;
+  } else {
+    data.id        = _genId();
+    data.updatedAt = Date.now();
+    list.push(data);
+    _devisEdit = list.length - 1;
+  }
   saveAllDevis(list);
   var btn = document.querySelector('.devis-btn-primary');
   if (btn) { btn.textContent = '✅ Enregistré !'; btn.style.background = '#22C55E'; }
