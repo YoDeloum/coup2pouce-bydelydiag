@@ -1021,6 +1021,9 @@ function _ouvrirDossierClient() {
   // ── Consentement ─────────────────────────────────────────────────────────
   var token      = m.consentement_token || '';
   var consentUrl = token ? (window.location.origin + '/consentement.html?token=' + token) : '';
+  var invToken   = (devis && devis.invariant_token) ? devis.invariant_token : '';
+  var uplToken   = (devis && devis.upload_token)    ? devis.upload_token    : '';
+  var devisRef   = m.devis_ref || '';
 
   // ── Construction du HTML du modal ─────────────────────────────────────────
   var html = '';
@@ -1096,6 +1099,22 @@ function _ouvrirDossierClient() {
   }
   html += '</div>';
 
+  // ─ Section Invariant fiscal ─
+  if (invToken) {
+    html += '<div style="background:#fffbeb;border:1.5px solid #fcd34d;border-radius:12px;padding:14px 16px;margin-bottom:4px">'
+      + '<div style="font-size:11px;font-weight:800;color:#92400E;text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px">📋 Invariant fiscal</div>'
+      + '<div id="dc-invariant-status" style="font-size:12px;color:#9CA3AF">⏳ Chargement...</div>'
+      + '</div>';
+  }
+
+  // ─ Section Documents client ─
+  if (uplToken) {
+    html += '<div style="background:#eff6ff;border:1.5px solid #bfdbfe;border-radius:12px;padding:14px 16px;margin-bottom:4px">'
+      + '<div style="font-size:11px;font-weight:800;color:#1D4ED8;text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px">📂 Documents client</div>'
+      + '<div id="dc-upload-status" style="font-size:12px;color:#9CA3AF">⏳ Chargement...</div>'
+      + '</div>';
+  }
+
   // ── Injection du modal dans le DOM ───────────────────────────────────────
   var existing = document.getElementById('dossier-client-overlay');
   if (existing) existing.remove();
@@ -1114,9 +1133,9 @@ function _ouvrirDossierClient() {
   document.body.appendChild(overlay);
 
   // ── Charger le statut consentement si token présent ──────────────────────
-  if (token) {
-    _loadConsentStatus(token);
-  }
+  if (token)    _loadConsentStatus(token);
+  if (invToken) _loadInvariantStatus(invToken, devisRef);
+  if (uplToken) _loadUploadStatus(uplToken, devisRef);
 }
 
 /**
@@ -1125,6 +1144,137 @@ function _ouvrirDossierClient() {
 function _fermerDossierClient() {
   var overlay = document.getElementById('dossier-client-overlay');
   if (overlay) overlay.remove();
+}
+
+/**
+ * Charge et affiche le statut de l'invariant fiscal depuis Firestore.
+ * Si rempli, sauvegarde les données dans le devis local (localStorage).
+ */
+function _loadInvariantStatus(invToken, devisRef) {
+  var el = document.getElementById('dc-invariant-status');
+  if (!el) return;
+  var FS_KEY     = 'AIzaSy' + 'ATgMy3v5Uj7xdSoql7xoNgrUmtqERm5G4';
+  var FS_SIG_URL = 'https://firestore.googleapis.com/v1/projects/coup2pouce-by-delydiag/databases/(default)/documents/signatures/';
+  var invUrl     = window.location.origin + '/invariant.html?token=' + invToken;
+
+  fetch(FS_SIG_URL + invToken + '?key=' + FS_KEY)
+    .then(function(r) { return r.ok ? r.json() : Promise.reject('http'); })
+    .then(function(doc) {
+      if (!doc.fields) { el.innerHTML = '<span style="color:#EF4444">Lien invalide</span>'; return; }
+      var f = doc.fields;
+
+      if (!(f.filled && f.filled.booleanValue)) {
+        // Pas encore rempli
+        el.innerHTML = '<div style="color:#92400E;margin-bottom:8px">⏳ En attente — le client n\'a pas encore rempli le formulaire</div>'
+          + '<button onclick="_copierLienConsentement(\'' + invUrl.replace(/\\/g, '\\\\').replace(/'/g, '\\\'') + '\')" '
+          + 'style="padding:7px 12px;border-radius:8px;border:1.5px solid #FCD34D;background:#fff;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;color:#92400E">'
+          + '📋 Copier le lien</button>';
+        return;
+      }
+
+      // Rempli — extraire les données
+      var data = {
+        invariant_num:     (f.invariant_num     && f.invariant_num.stringValue)     || '',
+        bien_annee:        (f.bien_annee        && f.bien_annee.stringValue)        || '',
+        bien_surface:      (f.bien_surface      && f.bien_surface.stringValue)      || '',
+        bien_etage:        (f.bien_etage        && f.bien_etage.stringValue)        || '',
+        lot_numeros:       (f.lot_numeros       && f.lot_numeros.stringValue)       || '',
+        tantiemes:         (f.tantiemes         && f.tantiemes.stringValue)         || '',
+        plu:               (f.plu               && f.plu.stringValue)               || '',
+        proprio_prenom:    (f.proprio_prenom    && f.proprio_prenom.stringValue)    || '',
+        proprio_nom:       (f.proprio_nom       && f.proprio_nom.stringValue)       || '',
+        proprio_situation: (f.proprio_situation && f.proprio_situation.stringValue) || '',
+        filledAt:          (f.filledAt          && f.filledAt.stringValue)          || ''
+      };
+
+      // Sauvegarder dans le devis local
+      if (devisRef && typeof getAllDevis === 'function' && typeof saveAllDevis === 'function') {
+        var allD = getAllDevis();
+        for (var k = 0; k < allD.length; k++) {
+          if (allD[k].numero === devisRef) {
+            allD[k].invariant_data = data;
+            saveAllDevis(allD);
+            break;
+          }
+        }
+      }
+
+      var filledDate = data.filledAt ? new Date(data.filledAt).toLocaleDateString('fr-FR') : '';
+      el.innerHTML = '<div style="font-size:12px;color:#065F46;font-weight:700;margin-bottom:8px">✅ Reçu' + (filledDate ? ' le ' + filledDate : '') + '</div>'
+        + '<div style="font-size:12px;color:#374151;line-height:1.8">'
+        + (data.invariant_num  ? '<b>N° invariant :</b> ' + data.invariant_num + '<br>' : '')
+        + (data.bien_etage     ? '<b>Étage :</b> ' + data.bien_etage + '<br>' : '')
+        + (data.lot_numeros    ? '<b>N° de lot(s) :</b> ' + data.lot_numeros + '<br>' : '')
+        + (data.tantiemes      ? '<b>Tantièmes :</b> ' + data.tantiemes + '<br>' : '')
+        + (data.plu            ? '<b>PLU :</b> ' + (data.plu === 'oui' ? 'Oui' : 'Non') + '<br>' : '')
+        + ((data.proprio_prenom || data.proprio_nom)
+          ? '<b>Propriétaire :</b> ' + data.proprio_prenom + ' ' + data.proprio_nom
+            + (data.proprio_situation ? ' (' + data.proprio_situation + ')' : '') : '')
+        + '</div>';
+    })
+    .catch(function() {
+      el.innerHTML = '<span style="color:#9CA3AF;font-size:12px">Impossible de charger — vérifiez votre connexion</span>';
+    });
+}
+
+/**
+ * Charge et affiche les documents uploadés depuis Firestore.
+ * Si présents, sauvegarde la liste dans le devis local (localStorage).
+ */
+function _loadUploadStatus(uplToken, devisRef) {
+  var el = document.getElementById('dc-upload-status');
+  if (!el) return;
+  var FS_KEY     = 'AIzaSy' + 'ATgMy3v5Uj7xdSoql7xoNgrUmtqERm5G4';
+  var FS_SIG_URL = 'https://firestore.googleapis.com/v1/projects/coup2pouce-by-delydiag/databases/(default)/documents/signatures/';
+  var uplUrl     = window.location.origin + '/upload.html?token=' + uplToken;
+
+  fetch(FS_SIG_URL + uplToken + '?key=' + FS_KEY)
+    .then(function(r) { return r.ok ? r.json() : Promise.reject('http'); })
+    .then(function(doc) {
+      if (!doc.fields) { el.innerHTML = '<span style="color:#EF4444">Lien invalide</span>'; return; }
+      var f       = doc.fields;
+      var docsStr = (f.documents && f.documents.stringValue) || '[]';
+      var docs    = [];
+      try { docs = JSON.parse(docsStr); } catch(e) {}
+
+      if (!docs.length) {
+        el.innerHTML = '<div style="color:#1D4ED8;margin-bottom:8px">⏳ Aucun document envoyé pour l\'instant</div>'
+          + '<button onclick="_copierLienConsentement(\'' + uplUrl.replace(/\\/g, '\\\\').replace(/'/g, '\\\'') + '\')" '
+          + 'style="padding:7px 12px;border-radius:8px;border:1.5px solid #BFDBFE;background:#fff;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;color:#1D4ED8">'
+          + '📂 Copier le lien</button>';
+        return;
+      }
+
+      // Sauvegarder dans le devis local
+      if (devisRef && typeof getAllDevis === 'function' && typeof saveAllDevis === 'function') {
+        var allD = getAllDevis();
+        for (var k = 0; k < allD.length; k++) {
+          if (allD[k].numero === devisRef) {
+            allD[k].upload_docs = docs;
+            saveAllDevis(allD);
+            break;
+          }
+        }
+      }
+
+      var html = '<div style="font-size:12px;color:#1D4ED8;font-weight:700;margin-bottom:8px">✅ ' + docs.length + ' document(s) reçu(s)</div>';
+      docs.forEach(function(d) {
+        var ext  = (d.name || '').split('.').pop().toLowerCase();
+        var icon = (ext === 'pdf') ? '📄' : (ext === 'jpg' || ext === 'jpeg' || ext === 'png') ? '🖼️' : '📎';
+        html += '<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid #EFF6FF">'
+          + '<span style="font-size:16px;flex-shrink:0">' + icon + '</span>'
+          + '<div style="flex:1;min-width:0">'
+          + '<div style="font-size:12px;font-weight:600;color:#374151;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + (d.name || '—') + '</div>'
+          + '<div style="font-size:11px;color:#9CA3AF">' + (d.type || '') + '</div>'
+          + '</div>'
+          + (d.url ? '<a href="' + d.url + '" target="_blank" rel="noopener" style="font-size:12px;color:#2563EB;font-weight:600;flex-shrink:0;text-decoration:none">⬇️ Ouvrir</a>' : '')
+          + '</div>';
+      });
+      el.innerHTML = html;
+    })
+    .catch(function() {
+      el.innerHTML = '<span style="color:#9CA3AF;font-size:12px">Impossible de charger — vérifiez votre connexion</span>';
+    });
 }
 
 /**
