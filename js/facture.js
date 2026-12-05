@@ -389,8 +389,18 @@ function getFactureFormData() {
 function saveFactureForm() {
   var data = getFactureFormData();
   var list = getAllFactures();
-  if (_factureEdit !== null) list[_factureEdit] = data;
-  else { list.push(data); _factureEdit = list.length - 1; }
+  if (_factureEdit !== null) {
+    // Préserver l'id existant (lire depuis localStorage qui est toujours à jour après sync)
+    var existing = list[_factureEdit] || {};
+    data.id        = existing.id        || _genId();
+    data.updatedAt = Date.now();
+    list[_factureEdit] = data;
+  } else {
+    data.id        = _genId();
+    data.updatedAt = Date.now();
+    list.push(data);
+    _factureEdit = list.length - 1;
+  }
   saveAllFactures(list);
   _factureFromDevis = null;
   var btn = document.querySelector('.facture-btn-primary');
@@ -548,8 +558,17 @@ function saveFactureAcompteForm() {
     savedAt:           new Date().toISOString()
   };
   var list = getAllFactures();
-  if (_factureEdit !== null) list[_factureEdit] = data;
-  else { list.push(data); _factureEdit = list.length - 1; }
+  if (_factureEdit !== null) {
+    var existing = list[_factureEdit] || {};
+    data.id        = existing.id        || _genId();
+    data.updatedAt = Date.now();
+    list[_factureEdit] = data;
+  } else {
+    data.id        = _genId();
+    data.updatedAt = Date.now();
+    list.push(data);
+    _factureEdit = list.length - 1;
+  }
   saveAllFactures(list);
   _isAcompteMode = false;
   var btn = document.querySelector('.facture-btn-primary');
