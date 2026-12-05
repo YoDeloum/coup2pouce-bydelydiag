@@ -112,15 +112,31 @@ function verifierToutesSignaturesDevisAuto(callback, showFeedback) {
       .then(_finish);
   });
 
-  // Devis sans token → 1 seul scan global, match par uid + devisNumero
+  // Devis sans token → structured query Firestore filtrée par uid (B2)
+  // Remplace le scan complet (pageSize=200) par une requête ciblée sur le champ uid.
+  // Fonctionne uniquement pour les devis dont le document Firestore a uid comme champ
+  // top-level (écrits via _envoyerDevisNetlify depuis la correction A6).
   if (noToken.length > 0 && uid) {
-    var scanUrl = 'https://firestore.googleapis.com/v1/projects/coup2pouce-by-delydiag/databases/(default)/documents/signatures?key=' + FS_KEY + '&pageSize=200';
-    fetch(scanUrl)
+    var queryUrl2 = 'https://firestore.googleapis.com/v1/projects/coup2pouce-by-delydiag/databases/(default)/documents:runQuery?key=' + FS_KEY;
+    var queryBody2 = {
+      structuredQuery: {
+        from: [{ collectionId: 'signatures' }],
+        where: {
+          fieldFilter: { field: { fieldPath: 'uid' }, op: 'EQUAL', value: { stringValue: uid } }
+        },
+        limit: 50
+      }
+    };
+    fetch(queryUrl2, {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify(queryBody2)
+    })
       .then(function(r) { return r.json(); })
-      .then(function(result) {
-        var docs = result.documents || [];
-        docs.forEach(function(doc) {
-          if (!doc.fields || !doc.fields.value) return;
+      .then(function(results) {
+        (results || []).forEach(function(item) {
+          var doc = item.document;
+          if (!doc || !doc.fields || !doc.fields.value) return;
           var d;
           try { d = JSON.parse(doc.fields.value.stringValue); } catch(e) { return; }
           if (!d || !d.signed || d.uid !== uid) return;
@@ -480,7 +496,7 @@ function renderDevisForm(body) {
       <button onclick="if(_devisEdit!==null && getAllDevis()[_devisEdit]) _envoyerDevisNetlify(getAllDevis()[_devisEdit])" style="padding:12px;border-radius:10px;border:2px solid #0891B2;background:#fff;color:#0891B2;font-size:13px;font-weight:700;font-family:inherit;cursor:${_devisEdit===null?'not-allowed':'pointer'};opacity:${_devisEdit===null?.4:1}" ${_devisEdit===null?'disabled':''}>✉️ Envoyer mail</button>
     </div>
     ${!(devis.signature && devis.signature.accepte) ? '<button id="btn-verif-sig" onclick="verifierSignatureDistante()" style="width:100%;padding:12px;border-radius:10px;border:2px solid #059669;background:#F0FDF4;color:#059669;font-size:14px;font-weight:700;font-family:inherit;margin-bottom:10px;cursor:pointer">🔄 Vérifier si le client a signé</button>' : ''}
-    ${devis.signature && devis.signature.accepte && devis.signature.signature_img ? '<button onclick="genererPDFSigne(getAllDevis()[_devisEdit])" style="width:100%;padding:12px;border-radius:10px;border:none;background:linear-gradient(135deg,#059669,#2D6A4F);color:#fff;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;margin-bottom:10px">📄 Télécharger le devis signé</button>' : ''}
+    ${devis.signature && devis.signature.accepte && (devis.signature.signature_img || devis.signature.image) ? '<button onclick="genererPDFSigne(getAllDevis()[_devisEdit])" style="width:100%;padding:12px;border-radius:10px;border:none;background:linear-gradient(135deg,#059669,#2D6A4F);color:#fff;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;margin-bottom:10px">📄 Télécharger le devis signé</button>' : ''}
     ${devis.consentement_ademe ? '<div style="margin-bottom:10px;padding:10px 14px;background:#F0FDF4;border:1.5px solid #6EE7B7;border-radius:10px;font-size:13px;color:#065F46;font-weight:600">✅ Consentement ADEME accepté' + (devis.consentement_ademe_at ? ' le ' + new Date(devis.consentement_ademe_at).toLocaleDateString('fr-FR') : '') + '</div>' : (devis.signature && devis.signature.accepte ? '<div style="margin-bottom:10px;padding:10px 14px;background:#FEF3C7;border:1.5px solid #FCD34D;border-radius:10px;font-size:12px;color:#92400E;font-weight:600">⚠️ Consentement ADEME non enregistré</div>' : '')}
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
       <button onclick="convertirEnFacture()" style="padding:12px;border-radius:10px;border:2px solid #5B21B6;background:#fff;color:#5B21B6;font-size:13px;font-weight:700;font-family:inherit;cursor:${_devisEdit===null?'not-allowed':'pointer'};opacity:${_devisEdit===null?.4:1}" ${_devisEdit===null?'disabled':''}>📋 Convertir facture</button>
@@ -1636,7 +1652,7 @@ function renderDevisSpecialForm(body) {
     +'<button onclick="if(_devisEdit!==null&&getAllDevis()[_devisEdit])_envoyerDevisNetlify(getAllDevis()[_devisEdit])" style="padding:12px;border-radius:10px;border:2px solid #0891B2;background:#fff;color:#0891B2;font-size:13px;font-weight:700;font-family:inherit;cursor:'+(_devisEdit===null?'not-allowed':'pointer')+';opacity:'+(_devisEdit===null?.4:1)+'" '+(_devisEdit===null?'disabled':'')+'>✉️ Envoyer mail</button>'
     +'</div>'
     +(_devisEdit !== null && getAllDevis()[_devisEdit] && !(getAllDevis()[_devisEdit].signature && getAllDevis()[_devisEdit].signature.accepte) ? '<button id="btn-verif-sig" onclick="verifierSignatureDistante()" style="width:100%;padding:12px;border-radius:10px;border:2px solid #059669;background:#F0FDF4;color:#059669;font-size:14px;font-weight:700;font-family:inherit;margin-bottom:10px;cursor:pointer">🔄 Vérifier si le client a signé</button>' : '')
-    +(_devisEdit !== null && getAllDevis()[_devisEdit] && getAllDevis()[_devisEdit].signature && getAllDevis()[_devisEdit].signature.accepte && getAllDevis()[_devisEdit].signature.signature_img ? '<button onclick="genererPDFSigne(getAllDevis()[_devisEdit])" style="width:100%;padding:12px;border-radius:10px;border:none;background:linear-gradient(135deg,#059669,#2D6A4F);color:#fff;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;margin-bottom:10px">📄 Télécharger le devis signé</button>' : '')
+    +(_devisEdit !== null && getAllDevis()[_devisEdit] && getAllDevis()[_devisEdit].signature && getAllDevis()[_devisEdit].signature.accepte && (getAllDevis()[_devisEdit].signature.signature_img || getAllDevis()[_devisEdit].signature.image) ? '<button onclick="genererPDFSigne(getAllDevis()[_devisEdit])" style="width:100%;padding:12px;border-radius:10px;border:none;background:linear-gradient(135deg,#059669,#2D6A4F);color:#fff;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;margin-bottom:10px">📄 Télécharger le devis signé</button>' : '')
     +(function(){ var _dv=_devisEdit!==null?getAllDevis()[_devisEdit]:null; return _dv && _dv.consentement_ademe ? '<div style="margin-bottom:10px;padding:10px 14px;background:#F0FDF4;border:1.5px solid #6EE7B7;border-radius:10px;font-size:13px;color:#065F46;font-weight:600">✅ Consentement ADEME accepté' + (_dv.consentement_ademe_at ? ' le ' + new Date(_dv.consentement_ademe_at).toLocaleDateString('fr-FR') : '') + '</div>' : (_dv && _dv.signature && _dv.signature.accepte ? '<div style="margin-bottom:10px;padding:10px 14px;background:#FEF3C7;border:1.5px solid #FCD34D;border-radius:10px;font-size:12px;color:#92400E;font-weight:600">⚠️ Consentement ADEME non enregistré</div>' : ''); })()
     +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">'
     +'<button onclick="convertirEnFacture()" style="padding:12px;border-radius:10px;border:2px solid #5B21B6;background:#fff;color:#5B21B6;font-size:13px;font-weight:700;font-family:inherit;cursor:'+(_devisEdit===null?'not-allowed':'pointer')+';opacity:'+(_devisEdit===null?.4:1)+'" '+(_devisEdit===null?'disabled':'')+'>📋 Convertir facture</button>'
