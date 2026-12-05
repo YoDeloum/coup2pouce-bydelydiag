@@ -124,6 +124,23 @@
     <div id="d-diags"></div>
   </div>
 
+  <!-- Consentement ADEME -->
+  <div class="card">
+    <div class="card-title">📋 Consentement ADEME</div>
+    <div class="cgv-box" style="margin-bottom:14px">
+      Conformément à la réglementation ADEME et au RGPD, vous êtes informé(e) que :
+      <ul style="margin-top:8px;padding-left:18px;line-height:2.1">
+        <li>Les données collectées lors du diagnostic sont transmises à l'ADEME via l'ADIL à des fins statistiques et de politique énergétique nationale.</li>
+        <li>Vous disposez d'un droit d'accès, de rectification et de suppression de vos données auprès du diagnostiqueur.</li>
+        <li>Ces données sont conservées conformément aux obligations légales en vigueur.</li>
+      </ul>
+    </div>
+    <label id="consent-label" style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;font-size:13px;color:#374151;line-height:1.6;padding:12px;background:#f9fafb;border:1.5px solid #e5e7eb;border-radius:10px;transition:border-color .2s">
+      <input type="checkbox" id="cb-consentement" onchange="_onConsentChange()" style="width:18px;height:18px;accent-color:#059669;flex-shrink:0;margin-top:1px;cursor:pointer"/>
+      <span>J'ai lu et j'accepte les conditions de traitement de mes données personnelles dans le cadre de la réglementation ADEME.</span>
+    </label>
+  </div>
+
   <!-- Signature -->
   <div class="card">
     <div class="card-title">✍️ Votre signature</div>
@@ -262,8 +279,23 @@ function afficherDevis(d) {
   }
 }
 
+// ─── État du bouton selon consentement + signature ───
+function _onConsentChange() {
+  var label = document.getElementById('consent-label');
+  var cb    = document.getElementById('cb-consentement');
+  if (label) label.style.borderColor = (cb && cb.checked) ? '#059669' : '#e5e7eb';
+}
+
 // ─── Soumission signature ───
 function soumettreSig() {
+  var cbConsent = document.getElementById('cb-consentement');
+  if (!cbConsent || !cbConsent.checked) {
+    alert('Veuillez cocher la case de consentement ADEME avant de valider.');
+    // Faire défiler vers la section consentement
+    var label = document.getElementById('consent-label');
+    if (label) { label.style.borderColor = '#EF4444'; label.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    return;
+  }
   if (!_hasSig) {
     alert('Veuillez signer dans le cadre avant de valider.');
     return;
@@ -273,10 +305,12 @@ function soumettreSig() {
   var now    = new Date().toISOString();
 
   var updated = Object.assign({}, _devisData, {
-    signed:       true,
-    signedAt:     now,
-    signataire:   ((_devisData.clientPrenom || '') + ' ' + (_devisData.clientNom || '')).trim(),
-    signature_img: sigImg
+    signed:               true,
+    signedAt:             now,
+    signataire:           ((_devisData.clientPrenom || '') + ' ' + (_devisData.clientNom || '')).trim(),
+    signature_img:        sigImg,
+    consentement_ademe:    true,
+    consentement_ademe_at: now
   });
 
   var btn = document.getElementById('btn-accept');
