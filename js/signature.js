@@ -134,7 +134,7 @@ function saveDevisSignature() {
   var list = getAllDevis();
   list[_signatureDevisIdx].statut    = 'Accepté';
   list[_signatureDevisIdx].signature = {
-    image:          canvas.toDataURL('image/png'),
+    signature_img:  canvas.toDataURL('image/png'),
     signataire:     nom,
     date_signature: new Date().toISOString(),
     accepte:        true
