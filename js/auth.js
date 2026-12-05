@@ -195,7 +195,12 @@ function checkLogin() {
   if (token) {
     document.getElementById('login-screen').classList.add('hidden');
     if (typeof syncFromFirestore === 'function') {
-      syncFromFirestore(function() {});
+      syncFromFirestore(function() {
+        // Recharger la variable globale missions après sync (comme sur le chemin login)
+        if (typeof missions !== 'undefined') {
+          missions = JSON.parse(localStorage.getItem('dd_missions') || '[]');
+        }
+      });
     }
   }
 }
