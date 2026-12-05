@@ -856,9 +856,30 @@ function _buildEmailHtml(devis, p, signUrl) {
   var montant = (devis.prix_final && parseFloat(devis.prix_final) > 0)
     ? parseFloat(devis.prix_final)
     : parseFloat(devis.total_ht || 0);
-  var diagsHtml = (devis.diagnostics || []).map(function(d) {
-    return '<li style="padding:3px 0">' + d + '</li>';
-  }).join('');
+  // A2 : adapter la liste de prestations selon le type de devis
+  var diagsHtml = '';
+  if (devis.type === 'special') {
+    // Devis multi-lots : agréger les diagnostics de tous les lots (sans doublons)
+    var _allDiags = [];
+    (devis.lots || []).forEach(function(lot) {
+      (lot.diagnostics || []).forEach(function(d) {
+        if (_allDiags.indexOf(d) === -1) _allDiags.push(d);
+      });
+    });
+    diagsHtml = _allDiags.map(function(d) { return '<li style="padding:3px 0">' + d + '</li>'; }).join('');
+    if (!diagsHtml) diagsHtml = '<li style="padding:3px 0">Diagnostics multi-biens — ' + (devis.lots||[]).length + ' lot(s)</li>';
+  } else if (devis.type === 'libre') {
+    // Devis libre : afficher les lignes de prestations
+    diagsHtml = (devis.lignes || []).map(function(l) {
+      return '<li style="padding:3px 0">' + (l.libelle || '') + '</li>';
+    }).join('');
+    if (!diagsHtml) diagsHtml = '<li style="padding:3px 0">' + (devis.intitule_mission || 'Prestations personnalisées') + '</li>';
+  } else {
+    // Devis standard
+    diagsHtml = (devis.diagnostics || []).map(function(d) {
+      return '<li style="padding:3px 0">' + d + '</li>';
+    }).join('');
+  }
   var dateStr = devis.date ? new Date(devis.date).toLocaleDateString('fr-FR') : '';
   var dateMissionStr = devis.date_mission ? new Date(devis.date_mission).toLocaleDateString('fr-FR') : 'À définir';
   return '<!DOCTYPE html><html><head><meta charset="UTF-8"></head>'
@@ -873,7 +894,9 @@ function _buildEmailHtml(devis, p, signUrl) {
     + '<div style="background:#f9fafb;border-radius:8px;padding:14px;margin:16px 0">'
     + '<div style="font-size:12px;color:#6b7280;margin-bottom:2px">Adresse du bien</div>'
     + '<div style="font-weight:600">' + (devis.bien_adresse || '') + '</div>'
-    + (devis.bien_type ? '<div style="font-size:12px;color:#6b7280;margin-top:6px">' + devis.bien_type + (devis.type_transaction ? ' &mdash; ' + devis.type_transaction : '') + '</div>' : '')
+    + (devis.type === 'libre'
+      ? (devis.intitule_mission ? '<div style="font-size:12px;color:#6b7280;margin-top:6px">' + devis.intitule_mission + '</div>' : '')
+      : (devis.bien_type ? '<div style="font-size:12px;color:#6b7280;margin-top:6px">' + devis.bien_type + (devis.type_transaction ? ' &mdash; ' + devis.type_transaction : '') + '</div>' : ''))
     + '<div style="font-size:12px;color:#6b7280;margin-top:6px">Intervention prévue le ' + dateMissionStr + '</div>'
     + '</div>'
     + '<h3 style="color:#2D6A4F;font-size:14px;margin-bottom:8px">Prestations incluses :</h3>'
@@ -894,7 +917,7 @@ function _buildEmailHtml(devis, p, signUrl) {
     + '</p>'
     + '</div>'
     + '<div style="background:#f9fafb;padding:12px 24px;text-align:center;font-size:10px;color:#9ca3af;border:1px solid #e5e7eb;border-top:none">'
-    + 'Coup 2 Pouce by DELY DIAG'
+    + (p.nom_societe || 'Coup 2 Pouce')
     + (p.siret ? ' &bull; SIRET ' + p.siret : '')
     + '</div>'
     + '</body></html>';
