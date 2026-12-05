@@ -492,6 +492,7 @@ function renderDevisForm(body) {
 
     <!-- ── Actions ── -->
     <button class="devis-btn-primary" onclick="saveDevisForm()">💾 Enregistrer le devis</button>
+    ${(devis.invariant_data || (devis.upload_docs && devis.upload_docs.length)) ? '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;padding:10px 14px;background:#ecfdf5;border:1.5px solid #a7f3d0;border-radius:10px;font-size:12px;color:#065F46;font-weight:600">' + (devis.invariant_data ? '<span>✅ Invariant fiscal reçu</span>' : '') + (devis.upload_docs && devis.upload_docs.length ? '<span>📂 ' + devis.upload_docs.length + ' doc(s) reçu(s)</span>' : '') + '</div>' : ''}
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
       <button onclick="if(_devisEdit!==null && getAllDevis()[_devisEdit]) genererPDFDevis(getAllDevis()[_devisEdit])" style="padding:12px;border-radius:10px;border:2px solid #059669;background:#fff;color:#059669;font-size:13px;font-weight:700;font-family:inherit;cursor:${_devisEdit===null?'not-allowed':'pointer'};opacity:${_devisEdit===null?.4:1}" ${_devisEdit===null?'disabled':''}>📄 Générer PDF</button>
       <button onclick="if(_devisEdit!==null && getAllDevis()[_devisEdit]) _envoyerDevisNetlify(getAllDevis()[_devisEdit])" style="padding:12px;border-radius:10px;border:2px solid #0891B2;background:#fff;color:#0891B2;font-size:13px;font-weight:700;font-family:inherit;cursor:${_devisEdit===null?'not-allowed':'pointer'};opacity:${_devisEdit===null?.4:1}" ${_devisEdit===null?'disabled':''}>✉️ Envoyer mail</button>
@@ -869,7 +870,7 @@ function _generateUUID() {
   });
 }
 
-function _buildEmailHtml(devis, p, signUrl) {
+function _buildEmailHtml(devis, p, signUrl, invariantUrl, uploadUrl) {
   var montant = (devis.prix_final && parseFloat(devis.prix_final) > 0)
     ? parseFloat(devis.prix_final)
     : parseFloat(devis.total_ht || 0);
@@ -927,6 +928,16 @@ function _buildEmailHtml(devis, p, signUrl) {
     + '✍️ Signer le devis en ligne</a>'
     + '<p style="font-size:11px;color:#9ca3af;margin-top:8px">Ou copiez ce lien : ' + signUrl + '</p>'
     + '</div>'
+    + (invariantUrl ? '<div style="text-align:center;margin:16px 0;padding:14px;background:#fffbeb;border:1.5px solid #fcd34d;border-radius:10px">'
+      + '<p style="font-size:12px;font-weight:700;color:#92400e;margin-bottom:10px">📋 Invariant fiscal — obligatoire</p>'
+      + '<a href="' + invariantUrl + '" style="display:inline-block;background:#fef3c7;border:2px solid #f59e0b;color:#78350f;text-decoration:none;padding:11px 24px;border-radius:9px;font-weight:700;font-size:14px">📋 Remplir mon invariant fiscal</a>'
+      + '<p style="font-size:11px;color:#9ca3af;margin-top:7px">Ou copiez ce lien : ' + invariantUrl + '</p>'
+      + '</div>' : '')
+    + (uploadUrl ? '<div style="text-align:center;margin:16px 0;padding:14px;background:#eff6ff;border:1.5px solid #bfdbfe;border-radius:10px">'
+      + '<p style="font-size:12px;font-weight:700;color:#1D4ED8;margin-bottom:10px">📂 Envoyez vos documents</p>'
+      + '<a href="' + uploadUrl + '" style="display:inline-block;background:#dbeafe;border:2px solid #93c5fd;color:#1e40af;text-decoration:none;padding:11px 24px;border-radius:9px;font-weight:700;font-size:14px">📂 Envoyer mes documents</a>'
+      + '<p style="font-size:11px;color:#9ca3af;margin-top:7px">Ou copiez ce lien : ' + uploadUrl + '</p>'
+      + '</div>' : '')
     + '<p style="font-size:12px;color:#6b7280;border-top:1px solid #e5e7eb;padding-top:14px;margin-top:14px">Les documents réglementaires (CGV, CGI, Consentement) sont joints à cet email. Ce devis est valable 30 jours.</p>'
     + '<p style="margin-top:14px">Cordialement,<br><strong>' + (p.nom_societe || '') + '</strong>'
     + (p.telephone ? '<br>' + p.telephone : '')
@@ -956,6 +967,9 @@ function _envoyerDevisNetlify(devis) {
   // 1. Générer token de signature
   var token   = _generateUUID();
   var signUrl = window.location.origin + '/sign.html?token=' + token;
+  // Urls invariant fiscal + upload — définies après succès PDF dans FileReader
+  var _invUrl = '';
+  var _uplUrl = '';
 
   // 2. Données pour Firestore (page de signature client)
   // A2 — Calcul diagnostics selon le type de devis (spécial, libre ou standard)
@@ -1036,7 +1050,49 @@ function _envoyerDevisNetlify(devis) {
           if (_devisEdit !== null && _dvList[_devisEdit]) {
             _dvList[_devisEdit].signature_token = token;
             _dvList[_devisEdit].signature_url   = signUrl;
+            // Générer tokens invariant fiscal + upload documents (non bloquants)
+            var _invToken = _generateUUID();
+            var _uplToken = _generateUUID();
+            _invUrl = window.location.origin + '/invariant.html?token=' + _invToken;
+            _uplUrl = window.location.origin + '/upload.html?token='    + _uplToken;
+            _dvList[_devisEdit].invariant_token = _invToken;
+            _dvList[_devisEdit].invariant_url   = _invUrl;
+            _dvList[_devisEdit].upload_token    = _uplToken;
+            _dvList[_devisEdit].upload_url      = _uplUrl;
             saveAllDevis(_dvList);
+            // Créer les documents Firestore pour invariant + upload (asynchrone — non bloquant)
+            var _fsBase2 = 'https://firestore.googleapis.com/v1/projects/coup2pouce-by-delydiag/databases/(default)/documents/signatures/';
+            var _fsKey2  = 'AIzaSy' + 'ATgMy3v5Uj7xdSoql7xoNgrUmtqERm5G4';
+            var _uid2    = localStorage.getItem('fb_uid') || '';
+            fetch(_fsBase2 + _invToken + '?key=' + _fsKey2, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ fields: {
+                type:         { stringValue: 'invariant' },
+                uid:          { stringValue: _uid2 },
+                devisNumero:  { stringValue: devis.numero         || '' },
+                bienAdresse:  { stringValue: devis.bien_adresse   || '' },
+                bienType:     { stringValue: devis.bien_type      || '' },
+                clientPrenom: { stringValue: devis.client_prenom  || '' },
+                clientNom:    { stringValue: devis.client_nom     || '' },
+                filled:       { booleanValue: false },
+                createdAt:    { stringValue: new Date().toISOString() }
+              }})
+            }).catch(function() {});
+            fetch(_fsBase2 + _uplToken + '?key=' + _fsKey2, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ fields: {
+                type:         { stringValue: 'upload' },
+                uid:          { stringValue: _uid2 },
+                devisNumero:  { stringValue: devis.numero         || '' },
+                bienAdresse:  { stringValue: devis.bien_adresse   || '' },
+                clientPrenom: { stringValue: devis.client_prenom  || '' },
+                clientNom:    { stringValue: devis.client_nom     || '' },
+                documents:    { stringValue: '[]' },
+                createdAt:    { stringValue: new Date().toISOString() }
+              }})
+            }).catch(function() {});
           }
           var attachments = [];
           attachments.push({
@@ -1062,7 +1118,7 @@ function _envoyerDevisNetlify(devis) {
     if (!attachments) return;
     if (btn) btn.textContent = '⏳ Envoi en cours...';
     // 6. HTML email
-    var html = _buildEmailHtml(devis, p, signUrl);
+    var html = _buildEmailHtml(devis, p, signUrl, _invUrl, _uplUrl);
     // Vérifier taille payload (limite Netlify ~6 Mo)
     var totalB64 = attachments.reduce(function(s, a) { return s + (a.content ? a.content.length : 0); }, 0);
     console.log('[devis] Taille totale PJ base64:', Math.round(totalB64 / 1024), 'Ko — nb PJ:', attachments.length);
@@ -1685,6 +1741,7 @@ function renderDevisSpecialForm(body) {
     +'<span id="ds-grand-total" style="font-size:22px;font-weight:800;color:#059669">'+parseFloat(devis.total_ht||0).toFixed(2)+' €</span>'
     +'</div></div>'
     +'<button class="devis-btn-primary" onclick="saveDevisSpecialForm()">💾 Enregistrer le devis</button>'
+    +(function(){ var _dv=_devisEdit!==null?getAllDevis()[_devisEdit]:null; return (_dv && (_dv.invariant_data || (_dv.upload_docs && _dv.upload_docs.length))) ? '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;padding:10px 14px;background:#ecfdf5;border:1.5px solid #a7f3d0;border-radius:10px;font-size:12px;color:#065F46;font-weight:600">' + (_dv.invariant_data ? '<span>✅ Invariant fiscal reçu</span>' : '') + (_dv.upload_docs && _dv.upload_docs.length ? '<span>📂 ' + _dv.upload_docs.length + ' doc(s) reçu(s)</span>' : '') + '</div>' : ''; })()
     +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">'
     +'<button onclick="if(_devisEdit!==null&&getAllDevis()[_devisEdit])genererPDFDevisSpecial(getAllDevis()[_devisEdit])" style="padding:12px;border-radius:10px;border:2px solid #059669;background:#fff;color:#059669;font-size:13px;font-weight:700;font-family:inherit;cursor:'+(_devisEdit===null?'not-allowed':'pointer')+';opacity:'+(_devisEdit===null?.4:1)+'" '+(_devisEdit===null?'disabled':'')+'>📄 Générer PDF</button>'
     +'<button onclick="if(_devisEdit!==null&&getAllDevis()[_devisEdit])_envoyerDevisNetlify(getAllDevis()[_devisEdit])" style="padding:12px;border-radius:10px;border:2px solid #0891B2;background:#fff;color:#0891B2;font-size:13px;font-weight:700;font-family:inherit;cursor:'+(_devisEdit===null?'not-allowed':'pointer')+';opacity:'+(_devisEdit===null?.4:1)+'" '+(_devisEdit===null?'disabled':'')+'>✉️ Envoyer mail</button>'
@@ -1867,6 +1924,7 @@ function renderDevisLibreForm(body) {
     +'<span id="dl-grand-total" style="font-size:22px;font-weight:800;color:#059669">'+totalHt.toFixed(2)+' €</span>'
     +'</div></div></div>'
     +'<button class="devis-btn-primary" onclick="saveDevisLibreForm()">💾 Enregistrer le devis</button>'
+    +(function(){ var _dv=_devisEdit!==null?getAllDevis()[_devisEdit]:null; return (_dv && (_dv.invariant_data || (_dv.upload_docs && _dv.upload_docs.length))) ? '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;padding:10px 14px;background:#ecfdf5;border:1.5px solid #a7f3d0;border-radius:10px;font-size:12px;color:#065F46;font-weight:600">' + (_dv.invariant_data ? '<span>✅ Invariant fiscal reçu</span>' : '') + (_dv.upload_docs && _dv.upload_docs.length ? '<span>📂 ' + _dv.upload_docs.length + ' doc(s) reçu(s)</span>' : '') + '</div>' : ''; })()
     +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">'
     +'<button onclick="if(_devisEdit!==null&&getAllDevis()[_devisEdit])genererPDFDevisLibre(getAllDevis()[_devisEdit])" style="padding:12px;border-radius:10px;border:2px solid #059669;background:#fff;color:#059669;font-size:13px;font-weight:700;font-family:inherit;cursor:'+(_devisEdit===null?'not-allowed':'pointer')+';opacity:'+(_devisEdit===null?.4:1)+'" '+(_devisEdit===null?'disabled':'')+'>📄 Générer PDF</button>'
     +'<button onclick="if(_devisEdit!==null&&getAllDevis()[_devisEdit])_envoyerDevisNetlify(getAllDevis()[_devisEdit])" style="padding:12px;border-radius:10px;border:2px solid #0891B2;background:#fff;color:#0891B2;font-size:13px;font-weight:700;font-family:inherit;cursor:'+(_devisEdit===null?'not-allowed':'pointer')+';opacity:'+(_devisEdit===null?.4:1)+'" '+(_devisEdit===null?'disabled':'')+'>✉️ Envoyer mail</button>'
