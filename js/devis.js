@@ -938,29 +938,53 @@ function _envoyerDevisNetlify(devis) {
 
   // 1. Générer token de signature
   var token   = _generateUUID();
-  var signUrl = 'https://coup2pouce-bydelydiag.netlify.app/sign.html?token=' + token;
+  var signUrl = window.location.origin + '/sign.html?token=' + token;
 
   // 2. Données pour Firestore (page de signature client)
+  // A2 — Calcul diagnostics selon le type de devis (spécial, libre ou standard)
+  var _fsDiags = [];
+  if (devis.type === 'special') {
+    (devis.lots || []).forEach(function(lot) {
+      (lot.diagnostics || []).forEach(function(diagItem) {
+        if (_fsDiags.indexOf(diagItem) === -1) _fsDiags.push(diagItem);
+      });
+    });
+  } else if (devis.type === 'libre') {
+    _fsDiags = (devis.lignes || []).map(function(l) { return l.libelle || ''; }).filter(Boolean);
+  } else {
+    _fsDiags = devis.diagnostics || [];
+  }
+  // A4 — Résumé lisible du type de bien (affiché sur la page de signature client)
+  var _fsTypeResume = '';
+  if (devis.type === 'special') {
+    _fsTypeResume = 'Multi-biens — ' + (devis.lots || []).length + ' lot(s)';
+  } else if (devis.type === 'libre') {
+    _fsTypeResume = devis.intitule_mission || 'Devis personnalisé';
+  } else {
+    _fsTypeResume = [devis.bien_type, devis.type_transaction].filter(Boolean).join(' — ');
+  }
   var fsData = {
-    devisNumero:     devis.numero || '',
-    clientPrenom:    devis.client_prenom || '',
-    clientNom:       devis.client_nom || '',
-    clientEmail:     devis.client_email || '',
-    bienAdresse:     devis.bien_adresse || '',
-    bienType:        devis.bien_type || '',
-    typeTransaction: devis.type_transaction || '',
-    dateMission:     devis.date_mission || '',
-    diagnostics:     devis.diagnostics || [],
-    totalHt:         devis.total_ht || 0,
-    prixFinal:       devis.prix_final || 0,
-    statut_fiscal:   devis.statut_fiscal || 'HT',
-    nomSociete:      p.nom_societe || '',
+    devisNumero:      devis.numero || '',
+    clientPrenom:     devis.client_prenom || '',
+    clientNom:        devis.client_nom || '',
+    clientEmail:      devis.client_email || '',
+    bienAdresse:      devis.bien_adresse || '',
+    bienType:         devis.bien_type || '',
+    typeTransaction:  devis.type_transaction || '',
+    typeResume:       _fsTypeResume,
+    intituleMission:  devis.intitule_mission || '',
+    dateMission:      devis.date_mission || '',
+    diagnostics:      _fsDiags,
+    totalHt:          devis.total_ht || 0,
+    prixFinal:        devis.prix_final || 0,
+    statut_fiscal:    devis.statut_fiscal || 'HT',
+    nomSociete:       p.nom_societe || '',
     telephoneSociete: p.telephone || '',
-    emailSociete:    p.email || '',
-    uid:             localStorage.getItem('fb_uid') || '',
-    token:           token,
-    signed:          false,
-    createdAt:       new Date().toISOString()
+    emailSociete:     p.email || '',
+    uid:              localStorage.getItem('fb_uid') || '',
+    token:            token,
+    signed:           false,
+    createdAt:        new Date().toISOString()
   };
 
   var subject = 'Votre devis N\u00b0 ' + (devis.numero || '') + ' — ' + (devis.bien_adresse || '');
@@ -972,7 +996,7 @@ function _envoyerDevisNetlify(devis) {
   fetch(fsUrl, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ fields: { value: { stringValue: JSON.stringify(fsData) } } })
+    body: JSON.stringify({ fields: { value: { stringValue: JSON.stringify(fsData) }, uid: { stringValue: fsData.uid }, devisNumero: { stringValue: fsData.devisNumero } } })
   })
   .catch(function() {}) // Silencieux si Firestore échoue — le mail sera quand même envoyé
   .then(function() {
@@ -1128,18 +1152,41 @@ function verifierSignatureDistante() {
   var uid = localStorage.getItem('fb_uid') || '';
   if (!uid || !devis.numero) { _reset(); alert('Impossible de vérifier : uid ou numéro de devis manquant.'); return; }
 
-  var scanUrl = 'https://firestore.googleapis.com/v1/projects/coup2pouce-by-delydiag/databases/(default)/documents/signatures?key=' + FS_KEY + '&pageSize=200';
-  fetch(scanUrl)
+  // ── Chemin 2 : structured query Firestore (filtrage par uid + devisNumero) ──
+  // Remplace le scan complet de la collection (pageSize=200) par une requête ciblée.
+  // Nécessite que uid et devisNumero soient des champs top-level dans le document
+  // (écrits en même temps que le champ value lors de _envoyerDevisNetlify — A6).
+  var queryUrl = 'https://firestore.googleapis.com/v1/projects/coup2pouce-by-delydiag/databases/(default)/documents:runQuery?key=' + FS_KEY;
+  var queryBody = {
+    structuredQuery: {
+      from: [{ collectionId: 'signatures' }],
+      where: {
+        compositeFilter: {
+          op: 'AND',
+          filters: [
+            { fieldFilter: { field: { fieldPath: 'uid' },         op: 'EQUAL', value: { stringValue: uid } } },
+            { fieldFilter: { field: { fieldPath: 'devisNumero' }, op: 'EQUAL', value: { stringValue: devis.numero } } }
+          ]
+        }
+      },
+      limit: 5
+    }
+  };
+  fetch(queryUrl, {
+    method:  'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body:    JSON.stringify(queryBody)
+  })
     .then(function(r) { return r.json(); })
-    .then(function(result) {
-      var docs  = result.documents || [];
+    .then(function(results) {
       var found = null;
-      docs.forEach(function(doc) {
+      (results || []).forEach(function(item) {
         if (found) return;
-        if (!doc.fields || !doc.fields.value) return;
+        var doc = item.document;
+        if (!doc || !doc.fields || !doc.fields.value) return;
         var d;
         try { d = JSON.parse(doc.fields.value.stringValue); } catch(e) { return; }
-        if (d && d.signed && d.uid === uid && d.devisNumero === devis.numero) { found = d; }
+        if (d && d.signed) { found = d; }
       });
       if (found) { _appliquer(found); }
       else { _reset(); alert('⏳ Le client n\'a pas encore signé ce devis (N°' + devis.numero + ').'); }
