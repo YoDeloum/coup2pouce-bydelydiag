@@ -255,6 +255,7 @@ function renderMissionForm(body) {
       ${(function(){ var _p = getCompanyProfile(); return _p.url_espace_amiante ? '<button onclick="window.open(\''+_p.url_espace_amiante+'\',\'_blank\')" style="width:100%;padding:11px;border-radius:10px;border:1.5px solid #E5E7EB;background:#fff;color:#7C3AED;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;margin-bottom:8px">🔬 Mon espace amiante</button>' : ''; })()}
       ${(function(){ var _p = getCompanyProfile(); return _p.url_erp ? '<button onclick="window.open(\''+_p.url_erp+'\',\'_blank\')" style="width:100%;padding:11px;border-radius:10px;border:1.5px solid #E5E7EB;background:#fff;color:#B45309;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">📋 Mon espace ERP</button>' : ''; })()}
     </div>
+    ${currentMissionIdx !== null ? _renderDocumentsMission(m) : ''}
     ${currentMissionIdx !== null ? _renderConsentBlock(m) : ''}
     ${currentMissionIdx !== null ? '<button onclick="deleteMission()" style="width:100%;padding:12px;border-radius:10px;border:2px solid #EF4444;background:#fff;color:#EF4444;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit">🗑️ Supprimer cette mission</button>' : ''}`;
   // Calculer automatiquement le total depuis les tarifs au chargement
@@ -973,6 +974,55 @@ function preRemplirMissionFromAgent(data) {
 
 // ─── Consentement ADEME ────────────────────────────────────────────────────
 
+// ─── B4 : DOCUMENTS LIÉS À LA MISSION ────────────────────────
+/**
+ * Télécharge le PDF du devis associé à la mission (depuis la fiche mission).
+ */
+function _telechargerDevisDepuisMission(devisRef) {
+  var allD = typeof getAllDevis === 'function' ? getAllDevis() : [];
+  var dv = null;
+  for (var i = 0; i < allD.length; i++) { if (allD[i].numero === devisRef) { dv = allD[i]; break; } }
+  if (!dv) { alert('Devis N° ' + devisRef + ' introuvable.'); return; }
+  if (dv.type === 'special')      genererPDFDevisSpecial(dv);
+  else if (dv.type === 'libre')   genererPDFDevisLibre(dv);
+  else                            genererPDFDevis(dv);
+}
+
+/**
+ * Télécharge le PDF du devis signé associé à la mission (depuis la fiche mission).
+ */
+function _telechargerDevisSigneDepuisMission(devisRef) {
+  var allD = typeof getAllDevis === 'function' ? getAllDevis() : [];
+  var dv = null;
+  for (var i = 0; i < allD.length; i++) { if (allD[i].numero === devisRef) { dv = allD[i]; break; } }
+  if (!dv) { alert('Devis N° ' + devisRef + ' introuvable.'); return; }
+  genererPDFSigne(dv);
+}
+
+/**
+ * Génère le bloc HTML "Documents liés" dans la fiche mission.
+ * Affiche les boutons de téléchargement du devis (et du devis signé si disponible).
+ */
+function _renderDocumentsMission(m) {
+  if (!m || !m.devis_ref) return '';
+  var allD = typeof getAllDevis === 'function' ? getAllDevis() : [];
+  var devis = null;
+  for (var i = 0; i < allD.length; i++) { if (allD[i].numero === m.devis_ref) { devis = allD[i]; break; } }
+  if (!devis) return '';
+
+  var hasSig = devis.signature && devis.signature.accepte
+    && (devis.signature.signature_img || devis.signature.image);
+  var safeRef = (m.devis_ref || '').replace(/'/g, '');
+
+  return '<div style="background:#F9FAFB;border:1.5px solid #E5E7EB;border-radius:12px;padding:14px 16px;margin-bottom:10px">'
+    + '<div style="font-size:12px;font-weight:800;color:#374151;text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px">📁 Documents — Devis N° ' + m.devis_ref + '</div>'
+    + '<div style="display:flex;gap:8px;flex-wrap:wrap">'
+    + '<button onclick="_telechargerDevisDepuisMission(\'' + safeRef + '\')" style="padding:8px 12px;border-radius:8px;border:1.5px solid #E5E7EB;background:#fff;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;color:#374151">📄 Devis PDF</button>'
+    + (hasSig ? '<button onclick="_telechargerDevisSigneDepuisMission(\'' + safeRef + '\')" style="padding:8px 12px;border-radius:8px;border:none;background:linear-gradient(135deg,#059669,#2D6A4F);color:#fff;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit">📄 Devis signé</button>' : '')
+    + '</div>'
+    + '</div>';
+}
+
 /**
  * Génère le bloc HTML affichant le statut du consentement ADEME
  * dans la fiche mission. Appelé de manière synchrone (rendu HTML),
@@ -1029,6 +1079,14 @@ function _loadConsentStatus(token) {
         statusEl.innerHTML = '<strong style="color:' + (reponse === 'oui' ? '#059669' : '#C2410C') + '">' + repLabel + '</strong>'
           + (dateStr ? '<span style="color:#9CA3AF;font-size:11px;margin-left:8px">le ' + dateStr + '</span>' : '');
         if (pdfBtn) pdfBtn.style.display = 'inline-block';
+        // B5 — Mettre en cache local les données essentielles du consentement
+        if (currentMissionIdx !== null && missions[currentMissionIdx]
+            && missions[currentMissionIdx].consentement_token === token) {
+          missions[currentMissionIdx].consentement_signe     = true;
+          missions[currentMissionIdx].consentement_reponse   = reponse || 'oui';
+          missions[currentMissionIdx].consentement_signed_at = signedAt || '';
+          localStorage.setItem('dd_missions', JSON.stringify(missions));
+        }
       } else {
         statusEl.innerHTML = '⏳ <span style="color:#F59E0B;font-weight:600">En attente de signature client</span>';
       }
