@@ -213,6 +213,7 @@ function renderDevisList(body) {
       ✏️ Devis personnalisé — Amiante avant travaux, prélèvements, prestations libres...
     </button>
     ${nbSignesNouveaux > 0 ? `<div onclick="_devisShowNew=!_devisShowNew;renderDevisScreen('list')" style="background:#F0FDF4;border:1.5px solid #6EE7B7;border-radius:10px;padding:12px 14px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer"><div style="display:flex;align-items:center;gap:10px"><span style="font-size:20px">✅</span><div><div style="font-weight:700;color:#065F46;font-size:13px">${nbSignesNouveaux} devis signé${nbSignesNouveaux>1?'s':''} !</div><div style="font-size:11px;color:#6B7280">${_devisShowNew ? '← Voir tous les devis' : 'Cliquer pour voir lesquels →'}</div></div></div><span style="font-size:18px">${_devisShowNew ? '✖' : '👁'}</span></div>` : ''}
+    ${nbSignesNouveaux > 0 ? '<div style="text-align:right;margin-top:-8px;margin-bottom:12px"><button onclick="_marquerTousDevisLus()" style="background:none;border:none;font-size:12px;color:#6B7280;cursor:pointer;font-family:inherit;text-decoration:underline;padding:4px 0">✓ Tout marquer comme lu</button></div>' : ''}
     <input type="text" data-search="1" placeholder="🔍 Rechercher un client, un N° de devis..." value="${_devisFilter.replace(/"/g,'&quot;')}" style="width:100%;padding:10px 12px;border-radius:10px;border:1.5px solid #E2E5F0;font-size:13px;font-family:inherit;outline:none;box-sizing:border-box;margin-bottom:10px"/>
     <div style="font-size:12px;color:#6B7280;margin-bottom:12px;font-weight:600">${sorted.length} devis${sorted.length !== list.length ? ' trouvé' + (sorted.length>1?'s':'') + ' sur ' + list.length : (list.length>1?' enregistrés':' enregistré')}</div>
     ${sorted.length === 0 ? '<div style="text-align:center;padding:40px;color:#6B7280">Aucun devis créé</div>' : ''}
@@ -1320,16 +1321,31 @@ function checkAllSignatures() {
       .catch(function() { return null; });
   });
 
+  // Devis sans token → structured query Firestore filtrée par uid (même logique que B2)
+  // Remplace le scan complet (pageSize=200) par une requête ciblée — plus fiable et plus efficace.
   if (noTok.length > 0 && uid) {
-    var scanUrl = 'https://firestore.googleapis.com/v1/projects/coup2pouce-by-delydiag/databases/(default)/documents/signatures?key=' + FS_KEY + '&pageSize=200';
+    var queryUrl = 'https://firestore.googleapis.com/v1/projects/coup2pouce-by-delydiag/databases/(default)/documents:runQuery?key=' + FS_KEY;
+    var queryBody = {
+      structuredQuery: {
+        from: [{ collectionId: 'signatures' }],
+        where: {
+          fieldFilter: { field: { fieldPath: 'uid' }, op: 'EQUAL', value: { stringValue: uid } }
+        },
+        limit: 50
+      }
+    };
     promises.push(
-      fetch(scanUrl)
+      fetch(queryUrl, {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify(queryBody)
+      })
         .then(function(r) { return r.json(); })
-        .then(function(result) {
-          var docs = result.documents || [];
+        .then(function(results) {
           var hits = [];
-          docs.forEach(function(doc) {
-            if (!doc.fields || !doc.fields.value) return;
+          (results || []).forEach(function(item) {
+            var doc = item.document;
+            if (!doc || !doc.fields || !doc.fields.value) return;
             var d; try { d = JSON.parse(doc.fields.value.stringValue); } catch(e) { return; }
             if (!d || !d.signed || d.uid !== uid) return;
             noTok.forEach(function(devis) {
@@ -1363,6 +1379,20 @@ function checkAllSignatures() {
     }
   });
 }
+// \u2500\u2500\u2500 MARQUER TOUS LES DEVIS SIGN\u00c9S COMME LUS \u2500\u2500\u2500
+function _marquerTousDevisLus() {
+  var list    = getAllDevis();
+  var changed = false;
+  list.forEach(function(d) {
+    if (d.signature_new) { d.signature_new = false; changed = true; }
+  });
+  if (changed) {
+    saveAllDevis(list);
+    _devisShowNew = false;
+    renderDevisScreen('list');
+  }
+}
+
 // \u2500\u2500\u2500 MISE \u00c0 JOUR DE LA PASTILLE DEVIS \u2500\u2500\u2500
 function updateDevisBadge() {
   var list  = getAllDevis();
@@ -1580,6 +1610,14 @@ function updateSpecialRemiseEur() {
 
 function renderDevisSpecialForm(body) {
   var devis  = _devisEdit !== null ? (getAllDevis()[_devisEdit] || {}) : {};
+  // Marquer comme lu si c'est un devis nouvellement signé
+  if (devis.signature_new && _devisEdit !== null) {
+    var _list = getAllDevis();
+    _list[_devisEdit].signature_new = false;
+    saveAllDevis(_list);
+    devis = _list[_devisEdit];
+    setTimeout(updateDevisBadge, 0);
+  }
   var p      = getCompanyProfile();
   var statuts = ['Devis','Accepté','Refusé','Intervention réalisée','Facturé','Payé','Annulé'];
   var today  = new Date().toISOString().split('T')[0];
@@ -1750,6 +1788,14 @@ function _dlInitLignes(lignes) {
 
 function renderDevisLibreForm(body) {
   var devis  = _devisEdit !== null ? (getAllDevis()[_devisEdit] || {}) : {};
+  // Marquer comme lu si c'est un devis nouvellement signé
+  if (devis.signature_new && _devisEdit !== null) {
+    var _list = getAllDevis();
+    _list[_devisEdit].signature_new = false;
+    saveAllDevis(_list);
+    devis = _list[_devisEdit];
+    setTimeout(updateDevisBadge, 0);
+  }
   var p      = getCompanyProfile();
   var today  = new Date().toISOString().split('T')[0];
   var statuts = ['Devis','Accepté','Refusé','Intervention réalisée','Facturé','Payé','Annulé'];
