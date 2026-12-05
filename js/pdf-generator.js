@@ -570,7 +570,9 @@ function genererPDFFacture(facture, _returnBlob, opts) {
 // ─── DEVIS SIGNÉ PDF ───────────────────────
 // Génère un PDF identique au devis original + bloc de signature à la fin
 function genererPDFSigne(devis) {
-  if (!devis || !devis.signature || !devis.signature.signature_img) {
+  // B1 — Compatibilité signatures locales (image) et distantes (signature_img)
+  var _sigImg = devis && devis.signature && (devis.signature.signature_img || devis.signature.image);
+  if (!devis || !devis.signature || !_sigImg) {
     alert('Aucune signature disponible pour ce devis.');
     return;
   }
@@ -581,6 +583,7 @@ function genererPDFSigne(devis) {
   var p   = _pdfNormalizeProfile(getCompanyProfile());
   var y   = 15;
   var sig = devis.signature;
+  sig.signature_img = sig.signature_img || sig.image; // normalisation interne
   var signedDateStr = sig.date_signature ? new Date(sig.date_signature).toLocaleDateString('fr-FR') : '';
 
   // ── En-tête ──
@@ -617,7 +620,13 @@ function genererPDFSigne(devis) {
   pdfText(doc, 'Objet de la mission :', 15, y + 6, {bold:true, size:9, color:_tplAccent});
   pdfText(doc, 'Réalisation de diagnostics immobiliers', 15, y + 13, {size:10, color:[30,30,30]});
   pdfText(doc, 'Bien : ' + (devis.bien_adresse || ''), 15, y + 20, {size:9, color:[80,80,80]});
-  pdfText(doc, 'Type : ' + (devis.bien_type || '') + (devis.type_transaction ? ' — ' + devis.type_transaction : ''), 15, y + 27, {size:9, color:[80,80,80]});
+  // B3 — Type de bien adapté au type de devis (spécial, libre ou standard)
+  var _pdfTypeSigne = devis.type === 'special'
+    ? 'Multi-biens — ' + (devis.lots || []).length + ' lot(s)'
+    : devis.type === 'libre'
+      ? (devis.intitule_mission || 'Devis personnalisé')
+      : (devis.bien_type || '') + (devis.type_transaction ? ' — ' + devis.type_transaction : '');
+  pdfText(doc, 'Type : ' + _pdfTypeSigne, 15, y + 27, {size:9, color:[80,80,80]});
   // Date prévue : visible uniquement dans la mission, pas sur le devis client
 
   y += 48;
