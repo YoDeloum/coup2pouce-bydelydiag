@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Invariant fiscal – Dely Diag</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; background: #f8fafc; color: #1f2937; min-height: 100vh; }
+
+    .header { background: linear-gradient(135deg, #2D6A4F, #059669); padding: 22px 20px; text-align: center; }
+    .header h1 { color: #fff; font-size: 19px; font-weight: 700; margin-bottom: 4px; }
+    .header p  { color: rgba(255,255,255,.75); font-size: 13px; }
+
+    .container { max-width: 560px; margin: 0 auto; padding: 20px 16px 40px; }
+
+    .info-box { background: #fffbeb; border: 1.5px solid #fcd34d; border-radius: 12px; padding: 14px 16px; margin-bottom: 14px; font-size: 13px; color: #92400e; line-height: 1.6; }
+    .info-box strong { display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px; color: #78350f; }
+    .info-box ol { padding-left: 18px; margin-top: 6px; }
+    .info-box ol li { margin-bottom: 4px; }
+    .dep-note { background: #fef3c7; border-radius: 6px; padding: 7px 10px; margin-top: 10px; font-size: 12px; color: #92400e; border-left: 3px solid #f59e0b; }
+
+    .card { background: #fff; border-radius: 14px; padding: 18px; margin-bottom: 14px; box-shadow: 0 2px 10px rgba(0,0,0,.07); }
+    .card-title { font-size: 11px; font-weight: 700; color: #2D6A4F; margin-bottom: 14px; text-transform: uppercase; letter-spacing: .6px; }
+
+    .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+    .row1 { margin-bottom: 10px; }
+    .fg { display: flex; flex-direction: column; gap: 5px; }
+    .fl { font-size: 11px; font-weight: 700; color: #374151; text-transform: uppercase; letter-spacing: .5px; }
+    .fi { padding: 10px 12px; border-radius: 8px; border: 1.5px solid #d1fae5; font-size: 14px; font-family: inherit; background: #fff; color: #1a1d2e; outline: none; transition: border-color .15s; width: 100%; }
+    .fi:focus { border-color: #059669; }
+    .fi.readonly { background: #f9fafb; color: #9ca3af; }
+
+    .toggle-row { display: flex; gap: 8px; margin-top: 4px; }
+    .toggle-btn { flex: 1; padding: 10px 8px; border: 1.5px solid #e2e5f0; border-radius: 8px; text-align: center; cursor: pointer; background: #fff; font-family: inherit; font-size: 13px; color: #374151; font-weight: 600; transition: all .15s; }
+    .toggle-btn.oui { border-color: #059669; background: #f0fdf4; color: #065F46; }
+    .toggle-btn.non { border-color: #ef4444; background: #fef2f2; color: #991b1b; }
+
+    .btn-submit { width: 100%; padding: 16px; background: linear-gradient(135deg, #1B4332, #2D6A4F); color: #fff; border: none; border-radius: 12px; font-size: 16px; font-weight: 700; cursor: not-allowed; font-family: inherit; margin-top: 4px; opacity: .45; transition: opacity .2s; }
+    .btn-submit.active { opacity: 1; cursor: pointer; }
+
+    .state { text-align: center; padding: 60px 20px; }
+    .state-icon  { font-size: 64px; margin-bottom: 18px; }
+    .state-title { font-size: 21px; font-weight: 700; margin-bottom: 8px; }
+    .state-sub   { font-size: 14px; color: #6b7280; line-height: 1.6; }
+
+    .spinner { width: 40px; height: 40px; border: 3px solid #e5e7eb; border-top-color: #2D6A4F; border-radius: 50%; animation: spin .8s linear infinite; margin: 0 auto 18px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    #view-loading { display: block; }
+    #view-error, #view-already, #view-success, #view-content { display: none; }
+  </style>
+</head>
+<body>
+
+<div class="header">
+  <h1>Invariant fiscal</h1>
+  <p id="hdr-adresse">Formulaire fiscal du bien</p>
+</div>
+
+<!-- LOADING -->
+<div id="view-loading" class="container state">
+  <div class="spinner"></div>
+  <p style="color:#6b7280;font-size:14px">Chargement...</p>
+</div>
+
+<!-- ERREUR -->
+<div id="view-error" class="container state">
+  <div class="state-icon">❌</div>
+  <div class="state-title" style="color:#ef4444">Lien invalide</div>
+  <div class="state-sub">Ce lien n'est plus disponible ou a expiré. Veuillez contacter votre diagnostiqueur.</div>
+</div>
+
+<!-- DÉJÀ REMPLI -->
+<div id="view-already" class="container state">
+  <div class="state-icon">✅</div>
+  <div class="state-title" style="color:#059669">Formulaire déjà envoyé</div>
+  <div class="state-sub" id="already-sub">Vos informations fiscales ont déjà été transmises à votre diagnostiqueur.</div>
+</div>
+
+<!-- SUCCÈS -->
+<div id="view-success" class="container state">
+  <div class="state-icon">🎉</div>
+  <div class="state-title" style="color:#059669">Invariant envoyé !</div>
+  <div class="state-sub">Vos informations fiscales ont bien été transmises à votre diagnostiqueur. Vous pouvez fermer cette page.</div>
+</div>
+
+<!-- FORMULAIRE -->
+<div id="view-content" class="container">
+
+  <div class="info-box">
+    <strong>⚠️ Où trouver votre invariant fiscal ?</strong>
+    <ol>
+      <li>Rendez-vous sur <strong>impots.gouv.fr</strong>, espace particulier uniquement</li>
+      <li><strong>Ne pas utiliser</strong> l'application mobile impôts.gouv</li>
+      <li>Cliquez sur la rubrique <strong>« Mes biens immobiliers »</strong></li>
+      <li>Sélectionnez le bien concerné pour trouver l'invariant</li>
+    </ol>
+    <div class="dep-note">ℹ️ L'invariant fiscal commence toujours par les <strong>2 premiers chiffres du département</strong> du bien (ex. : 69... pour le Rhône, 75... pour Paris, 13... pour Marseille).</div>
+  </div>
+
+  <!-- Numéro invariant -->
+  <div class="card">
+    <div class="card-title">🔢 Invariant fiscal</div>
+    <div class="row1">
+      <div class="fg">
+        <label class="fl" for="f-invariant">Numéro invariant fiscal *</label>
+        <input class="fi" type="text" id="f-invariant" placeholder="ex : 69XXXXXXXXXX" oninput="checkForm()">
+      </div>
+    </div>
+  </div>
+
+  <!-- Identification du bien -->
+  <div class="card">
+    <div class="card-title">🏠 Identification du bien</div>
+    <div class="row1">
+      <div class="fg">
+        <label class="fl" for="f-adresse">Adresse du bien</label>
+        <input class="fi readonly" type="text" id="f-adresse" readonly>
+      </div>
+    </div>
+    <div class="row2">
+      <div class="fg">
+        <label class="fl" for="f-annee">Année de construction</label>
+        <input class="fi" type="number" id="f-annee" placeholder="ex : 1975" oninput="checkForm()">
+      </div>
+      <div class="fg">
+        <label class="fl" for="f-surface">Surface (m²)</label>
+        <input class="fi" type="number" id="f-surface" placeholder="ex : 95" oninput="checkForm()">
+      </div>
+    </div>
+    <div class="row1">
+      <div class="fg">
+        <label class="fl" for="f-etage">Étage</label>
+        <input class="fi" type="text" id="f-etage" placeholder="ex : 2  ou  RDC" oninput="checkForm()">
+      </div>
+    </div>
+  </div>
+
+  <!-- Copropriété -->
+  <div class="card">
+    <div class="card-title">🏢 Copropriété</div>
+    <div class="row2">
+      <div class="fg">
+        <label class="fl" for="f-lots">N° de lot(s)</label>
+        <input class="fi" type="text" id="f-lots" placeholder="ex : 12, 45" oninput="checkForm()">
+      </div>
+      <div class="fg">
+        <label class="fl" for="f-tantiemes">Tantièmes</label>
+        <input class="fi" type="text" id="f-tantiemes" placeholder="ex : 245/10000" oninput="checkForm()">
+      </div>
+    </div>
+  </div>
+
+  <!-- PLU -->
+  <div class="card">
+    <div class="card-title">🗺️ Plan local d'urbanisme (PLU)</div>
+    <div class="fl" style="margin-bottom:8px">Le bien est-il soumis à un PLU ?  *</div>
+    <div class="toggle-row">
+      <button class="toggle-btn" id="plu-oui" type="button" onclick="setPlu('oui')">✓ Oui</button>
+      <button class="toggle-btn" id="plu-non" type="button" onclick="setPlu('non')">✗ Non</button>
+    </div>
+  </div>
+
+  <!-- Propriétaire -->
+  <div class="card">
+    <div class="card-title">👤 Propriétaire</div>
+    <div class="row2">
+      <div class="fg">
+        <label class="fl" for="f-prenom">Prénom *</label>
+        <input class="fi" type="text" id="f-prenom" placeholder="ex : Jean" oninput="checkForm()">
+      </div>
+      <div class="fg">
+        <label class="fl" for="f-nom">Nom *</label>
+        <input class="fi" type="text" id="f-nom" placeholder="ex : MARTIN" oninput="checkForm()">
+      </div>
+    </div>
+    <div class="fl" style="margin-bottom:8px">Situation</div>
+    <div class="toggle-row">
+      <button class="toggle-btn oui" id="sit-occupant" type="button" onclick="setSit('occupant')">Propriétaire occupant</button>
+      <button class="toggle-btn"     id="sit-bailleur" type="button" onclick="setSit('bailleur')">Bailleur</button>
+    </div>
+  </div>
+
+  <button class="btn-submit" id="btn-submit" type="button" onclick="soumettre()">✅ Valider l'invariant fiscal</button>
+  <p style="text-align:center;font-size:11px;color:#9ca3af;padding:16px 0 0">Formulaire sécurisé — données transmises à votre diagnostiqueur uniquement</p>
+</div>
+
+<script>
+var FS_PROJECT = 'coup2pouce-by-delydiag';
+var FS_KEY     = 'AIzaSy' + 'ATgMy3v5Uj7xdSoql7xoNgrUmtqERm5G4';
+var FS_SIG_URL = 'https://firestore.googleapis.com/v1/projects/' + FS_PROJECT + '/databases/(default)/documents/signatures/';
+
+var _token = new URLSearchParams(location.search).get('token') || '';
+var _plu   = '';
+var _sit   = 'occupant';
+
+function _showView(id) {
+  ['view-loading','view-error','view-already','view-success','view-content'].forEach(function(v) {
+    document.getElementById(v).style.display = (v === id) ? 'block' : 'none';
+  });
+}
+
+function setPlu(val) {
+  _plu = val;
+  document.getElementById('plu-oui').className = 'toggle-btn' + (val === 'oui' ? ' oui' : '');
+  document.getElementById('plu-non').className = 'toggle-btn' + (val === 'non' ? ' non' : '');
+  checkForm();
+}
+
+function setSit(val) {
+  _sit = val;
+  document.getElementById('sit-occupant').className = 'toggle-btn' + (val === 'occupant' ? ' oui' : '');
+  document.getElementById('sit-bailleur').className = 'toggle-btn' + (val === 'bailleur' ? ' oui' : '');
+}
+
+function checkForm() {
+  var inv    = (document.getElementById('f-invariant').value || '').trim();
+  var nom    = (document.getElementById('f-nom').value       || '').trim();
+  var prenom = (document.getElementById('f-prenom').value    || '').trim();
+  var ok     = inv.length >= 4 && nom && prenom && _plu;
+  var btn    = document.getElementById('btn-submit');
+  if (ok) { btn.classList.add('active'); } else { btn.classList.remove('active'); }
+}
+
+function charger() {
+  if (!_token) { _showView('view-error'); return; }
+  _showView('view-loading');
+
+  fetch(FS_SIG_URL + _token + '?key=' + FS_KEY)
+    .then(function(r) { return r.ok ? r.json() : Promise.reject('http-' + r.status); })
+    .then(function(doc) {
+      if (!doc.fields) { _showView('view-error'); return; }
+      var f = doc.fields;
+      if ((f.type && f.type.stringValue) !== 'invariant') { _showView('view-error'); return; }
+
+      if (f.filled && f.filled.booleanValue) {
+        var sub = document.getElementById('already-sub');
+        if (f.filledAt && f.filledAt.stringValue) {
+          var d = new Date(f.filledAt.stringValue);
+          sub.textContent = 'Vos informations fiscales ont déjà été transmises le '
+            + d.toLocaleDateString('fr-FR') + ' à '
+            + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + '.';
+        }
+        _showView('view-already');
+        return;
+      }
+
+      // Pré-remplir les champs
+      var adresse = (f.bienAdresse  && f.bienAdresse.stringValue)  || '';
+      var prenom  = (f.clientPrenom && f.clientPrenom.stringValue)  || '';
+      var nom     = (f.clientNom    && f.clientNom.stringValue)     || '';
+      if (adresse) {
+        document.getElementById('f-adresse').value = adresse;
+        document.getElementById('hdr-adresse').textContent = adresse;
+      }
+      if (prenom) document.getElementById('f-prenom').value = prenom;
+      if (nom)    document.getElementById('f-nom').value    = nom;
+
+      _showView('view-content');
+      checkForm();
+    })
+    .catch(function() { _showView('view-error'); });
+}
+
+function soumettre() {
+  var inv    = (document.getElementById('f-invariant').value || '').trim();
+  var nom    = (document.getElementById('f-nom').value       || '').trim();
+  var prenom = (document.getElementById('f-prenom').value    || '').trim();
+  if (!inv || !nom || !prenom || !_plu) return;
+
+  var btn = document.getElementById('btn-submit');
+  btn.textContent = '⏳ Envoi en cours...';
+  btn.classList.remove('active');
+  btn.disabled = true;
+
+  var payload = {
+    filled:            { booleanValue: true },
+    filledAt:          { stringValue: new Date().toISOString() },
+    invariant_num:     { stringValue: inv },
+    bien_annee:        { stringValue: (document.getElementById('f-annee').value     || '').trim() },
+    bien_surface:      { stringValue: (document.getElementById('f-surface').value   || '').trim() },
+    bien_etage:        { stringValue: (document.getElementById('f-etage').value     || '').trim() },
+    lot_numeros:       { stringValue: (document.getElementById('f-lots').value      || '').trim() },
+    tantiemes:         { stringValue: (document.getElementById('f-tantiemes').value || '').trim() },
+    plu:               { stringValue: _plu },
+    proprio_prenom:    { stringValue: prenom },
+    proprio_nom:       { stringValue: nom },
+    proprio_situation: { stringValue: _sit }
+  };
+
+  var mask = Object.keys(payload).map(function(k) {
+    return 'updateMask.fieldPaths=' + encodeURIComponent(k);
+  }).join('&');
+
+  fetch(FS_SIG_URL + _token + '?' + mask + '&key=' + FS_KEY, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: payload })
+  })
+  .then(function(r) { return r.ok ? r.json() : Promise.reject('http-' + r.status); })
+  .then(function(res) {
+    if (res.fields) {
+      _showView('view-success');
+    } else {
+      btn.textContent = '✅ Valider l\'invariant fiscal';
+      btn.classList.add('active');
+      btn.disabled = false;
+      alert('Erreur lors de l\'envoi. Veuillez réessayer.');
+    }
+  })
+  .catch(function() {
+    btn.textContent = '✅ Valider l\'invariant fiscal';
+    btn.classList.add('active');
+    btn.disabled = false;
+    alert('Erreur réseau. Vérifiez votre connexion et réessayez.');
+  });
+}
+
+charger();
+</script>
+</body>
+</html>
