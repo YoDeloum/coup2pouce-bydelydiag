@@ -1,5 +1,5 @@
 // Service Worker — Coup 2 Pouce DELY DIAG
-const CACHE = 'coup2pouce-v100';
+const CACHE = 'coup2pouce-v101';
 
 // ─── Fichiers à mettre en cache pour le mode hors-ligne ───
 const PRECACHE = [
@@ -9,6 +9,8 @@ const PRECACHE = [
   './prescripteur.html',
   './devis-demande.html',
   './consentement.html',
+  './invariant.html',
+  './upload.html',
 
   // JS principal
   './js/state.js',
