@@ -72,6 +72,11 @@ function verifierToutesSignaturesDevisAuto(callback, showFeedback) {
     };
     if (data.token) list[idx].signature_token = data.token;
     list[idx].statut = 'Accepté';
+    // Consentement ADEME — enregistré depuis sign.html
+    if (data.consentement_ademe) {
+      list[idx].consentement_ademe    = true;
+      list[idx].consentement_ademe_at = data.consentement_ademe_at || data.signedAt || new Date().toISOString();
+    }
     updated++;
   }
 
@@ -476,6 +481,7 @@ function renderDevisForm(body) {
     </div>
     ${!(devis.signature && devis.signature.accepte) ? '<button id="btn-verif-sig" onclick="verifierSignatureDistante()" style="width:100%;padding:12px;border-radius:10px;border:2px solid #059669;background:#F0FDF4;color:#059669;font-size:14px;font-weight:700;font-family:inherit;margin-bottom:10px;cursor:pointer">🔄 Vérifier si le client a signé</button>' : ''}
     ${devis.signature && devis.signature.accepte && devis.signature.signature_img ? '<button onclick="genererPDFSigne(getAllDevis()[_devisEdit])" style="width:100%;padding:12px;border-radius:10px;border:none;background:linear-gradient(135deg,#059669,#2D6A4F);color:#fff;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;margin-bottom:10px">📄 Télécharger le devis signé</button>' : ''}
+    ${devis.consentement_ademe ? '<div style="margin-bottom:10px;padding:10px 14px;background:#F0FDF4;border:1.5px solid #6EE7B7;border-radius:10px;font-size:13px;color:#065F46;font-weight:600">✅ Consentement ADEME accepté' + (devis.consentement_ademe_at ? ' le ' + new Date(devis.consentement_ademe_at).toLocaleDateString('fr-FR') : '') + '</div>' : (devis.signature && devis.signature.accepte ? '<div style="margin-bottom:10px;padding:10px 14px;background:#FEF3C7;border:1.5px solid #FCD34D;border-radius:10px;font-size:12px;color:#92400E;font-weight:600">⚠️ Consentement ADEME non enregistré</div>' : '')}
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
       <button onclick="convertirEnFacture()" style="padding:12px;border-radius:10px;border:2px solid #5B21B6;background:#fff;color:#5B21B6;font-size:13px;font-weight:700;font-family:inherit;cursor:${_devisEdit===null?'not-allowed':'pointer'};opacity:${_devisEdit===null?.4:1}" ${_devisEdit===null?'disabled':''}>📋 Convertir facture</button>
       <button onclick="convertirEnMission()" style="padding:12px;border-radius:10px;border:2px solid #E8650A;background:#fff;color:#E8650A;font-size:13px;font-weight:700;font-family:inherit;cursor:${_devisEdit===null?'not-allowed':'pointer'};opacity:${_devisEdit===null?.4:1}" ${_devisEdit===null?'disabled':''}>🏠 Créer mission</button>
@@ -776,6 +782,10 @@ function getDevisFormData() {
 // ─── SAUVEGARDE ───
 function saveDevisForm() {
   var data = getDevisFormData();
+  if (!data.client_nom && !data.client_societe) {
+    alert('Renseigne au moins le nom ou la société du client avant d\'enregistrer.');
+    return;
+  }
   var list = getAllDevis();
   if (_devisEdit !== null) {
     // Préserver l'id existant (lire depuis localStorage qui est toujours à jour après sync)
@@ -784,6 +794,8 @@ function saveDevisForm() {
     data.updatedAt = Date.now();
     list[_devisEdit] = data;
   } else {
+    // Regénérer le numéro sur la liste fraîche pour éviter les doublons multi-appareil
+    data.numero    = genDevisNumero();
     data.id        = _genId();
     data.updatedAt = Date.now();
     list.push(data);
@@ -928,14 +940,6 @@ function _envoyerDevisNetlify(devis) {
     createdAt:       new Date().toISOString()
   };
 
-  // 3. Sauvegarder token dans le devis local
-  var list = getAllDevis();
-  if (_devisEdit !== null && list[_devisEdit]) {
-    list[_devisEdit].signature_token = token;
-    list[_devisEdit].signature_url   = signUrl;
-    saveAllDevis(list);
-  }
-
   var subject = 'Votre devis N\u00b0 ' + (devis.numero || '') + ' — ' + (devis.bien_adresse || '');
 
   // 4. Écrire dans Firestore (collection publique /signatures)
@@ -963,6 +967,13 @@ function _envoyerDevisNetlify(devis) {
         }
         var reader = new FileReader();
         reader.onload = function(e) {
+          // PDF généré avec succès — sauvegarder maintenant le token (évite le token orphelin)
+          var _dvList = getAllDevis();
+          if (_devisEdit !== null && _dvList[_devisEdit]) {
+            _dvList[_devisEdit].signature_token = token;
+            _dvList[_devisEdit].signature_url   = signUrl;
+            saveAllDevis(_dvList);
+          }
           var attachments = [];
           attachments.push({
             filename: pdfResult.filename,
@@ -1059,6 +1070,11 @@ function verifierSignatureDistante() {
     };
     if (data.token) list[_devisEdit].signature_token = data.token;
     list[_devisEdit].statut = 'Accepté';
+    // Consentement ADEME — enregistré depuis sign.html
+    if (data.consentement_ademe) {
+      list[_devisEdit].consentement_ademe    = true;
+      list[_devisEdit].consentement_ademe_at = data.consentement_ademe_at || data.signedAt || new Date().toISOString();
+    }
     saveAllDevis(list);
     _reset();
     alert('✅ Signé par ' + (data.signataire || 'le client') + (signedDate ? ' le ' + signedDate : '') + ' !');
@@ -1192,6 +1208,11 @@ function checkAllSignatures() {
         };
         if (sigData.token && !d.signature_token) d.signature_token = sigData.token;
         d.statut        = 'Accepté';
+        // Consentement ADEME — enregistré depuis sign.html
+        if (sigData.consentement_ademe) {
+          d.consentement_ademe    = true;
+          d.consentement_ademe_at = sigData.consentement_ademe_at || sigData.signedAt || new Date().toISOString();
+        }
         d.signature_new = true;
         applied++;
       }
@@ -1546,6 +1567,7 @@ function renderDevisSpecialForm(body) {
     +'</div>'
     +(_devisEdit !== null && getAllDevis()[_devisEdit] && !(getAllDevis()[_devisEdit].signature && getAllDevis()[_devisEdit].signature.accepte) ? '<button id="btn-verif-sig" onclick="verifierSignatureDistante()" style="width:100%;padding:12px;border-radius:10px;border:2px solid #059669;background:#F0FDF4;color:#059669;font-size:14px;font-weight:700;font-family:inherit;margin-bottom:10px;cursor:pointer">🔄 Vérifier si le client a signé</button>' : '')
     +(_devisEdit !== null && getAllDevis()[_devisEdit] && getAllDevis()[_devisEdit].signature && getAllDevis()[_devisEdit].signature.accepte && getAllDevis()[_devisEdit].signature.signature_img ? '<button onclick="genererPDFSigne(getAllDevis()[_devisEdit])" style="width:100%;padding:12px;border-radius:10px;border:none;background:linear-gradient(135deg,#059669,#2D6A4F);color:#fff;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;margin-bottom:10px">📄 Télécharger le devis signé</button>' : '')
+    +(function(){ var _dv=_devisEdit!==null?getAllDevis()[_devisEdit]:null; return _dv && _dv.consentement_ademe ? '<div style="margin-bottom:10px;padding:10px 14px;background:#F0FDF4;border:1.5px solid #6EE7B7;border-radius:10px;font-size:13px;color:#065F46;font-weight:600">✅ Consentement ADEME accepté' + (_dv.consentement_ademe_at ? ' le ' + new Date(_dv.consentement_ademe_at).toLocaleDateString('fr-FR') : '') + '</div>' : (_dv && _dv.signature && _dv.signature.accepte ? '<div style="margin-bottom:10px;padding:10px 14px;background:#FEF3C7;border:1.5px solid #FCD34D;border-radius:10px;font-size:12px;color:#92400E;font-weight:600">⚠️ Consentement ADEME non enregistré</div>' : ''); })()
     +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">'
     +'<button onclick="convertirEnFacture()" style="padding:12px;border-radius:10px;border:2px solid #5B21B6;background:#fff;color:#5B21B6;font-size:13px;font-weight:700;font-family:inherit;cursor:'+(_devisEdit===null?'not-allowed':'pointer')+';opacity:'+(_devisEdit===null?.4:1)+'" '+(_devisEdit===null?'disabled':'')+'>📋 Convertir facture</button>'
     +'<button onclick="convertirEnMission()" style="padding:12px;border-radius:10px;border:2px solid #E8650A;background:#fff;color:#E8650A;font-size:13px;font-weight:700;font-family:inherit;cursor:'+(_devisEdit===null?'not-allowed':'pointer')+';opacity:'+(_devisEdit===null?.4:1)+'" '+(_devisEdit===null?'disabled':'')+'>🏠 Créer mission</button>'
@@ -1604,6 +1626,10 @@ function getSpecialFormData() {
 
 function saveDevisSpecialForm() {
   var data = getSpecialFormData();
+  if (!data.client_nom && !data.client_societe) {
+    alert('Renseigne au moins le nom ou la société du client avant d\'enregistrer.');
+    return;
+  }
   var list = getAllDevis();
   if (_devisEdit !== null) {
     var existing = list[_devisEdit] || {};
@@ -1611,6 +1637,8 @@ function saveDevisSpecialForm() {
     data.updatedAt = Date.now();
     list[_devisEdit] = data;
   } else {
+    // Regénérer le numéro sur la liste fraîche pour éviter les doublons multi-appareil
+    data.numero    = genDevisNumero();
     data.id        = _genId();
     data.updatedAt = Date.now();
     list.push(data);
@@ -1698,9 +1726,9 @@ function renderDevisLibreForm(body) {
     +'<div style="margin-top:16px;background:#F0FDF4;border:1.5px solid #6EE7B7;border-radius:10px;padding:12px 14px">'
     +'<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">'
     +'<span style="font-size:12px;color:#6B7280;white-space:nowrap">🏷️ Remise</span>'
-    +'<input id="dl-remise-pct" type="number" min="0" max="100" step="1" value="'+remisePct+'" onchange="updateLibreTotal()" style="width:54px;padding:5px 7px;border-radius:6px;border:1.5px solid #E2E5F0;font-size:13px;font-family:inherit;text-align:center;outline:none"/>'
+    +'<input id="dl-remise-pct" type="number" min="0" max="100" step="1" value="'+remisePct+'" onchange="updateLibreRemisePct()" style="width:54px;padding:5px 7px;border-radius:6px;border:1.5px solid #E2E5F0;font-size:13px;font-family:inherit;text-align:center;outline:none"/>'
     +'<span style="font-size:12px;color:#6B7280">%</span><span style="font-size:12px;color:#9ca3af">ou</span>'
-    +'<input id="dl-remise-eur" type="number" min="0" step="0.01" value="'+remiseEur.toFixed(2)+'" onchange="updateLibreTotal()" style="width:70px;padding:5px 7px;border-radius:6px;border:1.5px solid #E2E5F0;font-size:13px;font-family:inherit;text-align:center;outline:none"/>'
+    +'<input id="dl-remise-eur" type="number" min="0" step="0.01" value="'+remiseEur.toFixed(2)+'" onchange="updateLibreRemiseEur()" style="width:70px;padding:5px 7px;border-radius:6px;border:1.5px solid #E2E5F0;font-size:13px;font-family:inherit;text-align:center;outline:none"/>'
     +'<span style="font-size:12px;color:#6B7280">€</span></div>'
     +'<div style="display:flex;justify-content:space-between;align-items:center;padding-top:10px;border-top:1px solid #6EE7B7">'
     +'<span style="font-size:15px;font-weight:700;color:#065F46">Total HT</span>'
@@ -1712,6 +1740,7 @@ function renderDevisLibreForm(body) {
     +'<button onclick="if(_devisEdit!==null&&getAllDevis()[_devisEdit])_envoyerDevisNetlify(getAllDevis()[_devisEdit])" style="padding:12px;border-radius:10px;border:2px solid #0891B2;background:#fff;color:#0891B2;font-size:13px;font-weight:700;font-family:inherit;cursor:'+(_devisEdit===null?'not-allowed':'pointer')+';opacity:'+(_devisEdit===null?.4:1)+'" '+(_devisEdit===null?'disabled':'')+'>✉️ Envoyer mail</button>'
     +'</div>'
     +(_devisEdit !== null ? '<button onclick="convertirEnFacture()" style="width:100%;padding:12px;border-radius:10px;border:2px solid #5B21B6;background:#fff;color:#5B21B6;font-size:13px;font-weight:700;font-family:inherit;margin-bottom:8px;cursor:pointer">📋 Convertir en facture</button>' : '')
+    +(function(){ var _dv=_devisEdit!==null?getAllDevis()[_devisEdit]:null; return _dv && _dv.consentement_ademe ? '<div style="margin-bottom:10px;padding:10px 14px;background:#F0FDF4;border:1.5px solid #6EE7B7;border-radius:10px;font-size:13px;color:#065F46;font-weight:600">✅ Consentement ADEME accepté' + (_dv.consentement_ademe_at ? ' le ' + new Date(_dv.consentement_ademe_at).toLocaleDateString('fr-FR') : '') + '</div>' : (_dv && _dv.signature && _dv.signature.accepte ? '<div style="margin-bottom:10px;padding:10px 14px;background:#FEF3C7;border:1.5px solid #FCD34D;border-radius:10px;font-size:12px;color:#92400E;font-weight:600">⚠️ Consentement ADEME non enregistré</div>' : ''); })()
     +(_devisEdit !== null ? '<button onclick="supprimerDevisLibre()" style="width:100%;padding:11px;border-radius:10px;border:1.5px solid #FCA5A5;background:#fff;color:#EF4444;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;margin-top:4px">🗑️ Supprimer ce devis</button>' : '');
 }
 
@@ -1737,14 +1766,26 @@ function updateLibreTotal() {
     if (pu)  _dlLignes[i].prix_unitaire = parseFloat(pu.value)  || 0;
     total += (_dlLignes[i].prix_unitaire * _dlLignes[i].quantite);
   });
-  var remisePctEl = document.getElementById('dl-remise-pct');
-  var remiseEurEl = document.getElementById('dl-remise-eur');
-  var remisePct = parseFloat(remisePctEl ? remisePctEl.value : 0) || 0;
-  var remiseEur = parseFloat(remiseEurEl ? remiseEurEl.value : 0) || 0;
-  if (remisePct > 0 && remiseEur === 0) remiseEur = +(total * remisePct / 100).toFixed(2);
+  var remiseEur = parseFloat((document.getElementById('dl-remise-eur') || {}).value) || 0;
   var totalHt = Math.max(0, total - remiseEur);
   var el = document.getElementById('dl-grand-total');
   if (el) el.textContent = totalHt.toFixed(2) + ' €';
+}
+
+function updateLibreRemisePct() {
+  var total = _dlLignes.reduce(function(s, l) { return s + (parseFloat(l.prix_unitaire)||0) * (parseFloat(l.quantite)||1); }, 0);
+  var pct = parseFloat((document.getElementById('dl-remise-pct') || {}).value) || 0;
+  var eurInp = document.getElementById('dl-remise-eur');
+  if (eurInp) eurInp.value = (total * pct / 100).toFixed(2);
+  updateLibreTotal();
+}
+
+function updateLibreRemiseEur() {
+  var total = _dlLignes.reduce(function(s, l) { return s + (parseFloat(l.prix_unitaire)||0) * (parseFloat(l.quantite)||1); }, 0);
+  var eur = parseFloat((document.getElementById('dl-remise-eur') || {}).value) || 0;
+  var pctInp = document.getElementById('dl-remise-pct');
+  if (pctInp) pctInp.value = total > 0 ? (eur / total * 100).toFixed(1) : '0';
+  updateLibreTotal();
 }
 
 function getLibreFormData() {
@@ -1753,7 +1794,6 @@ function getLibreFormData() {
   _dlLignes.forEach(function(l) { total += (parseFloat(l.prix_unitaire)||0) * (parseFloat(l.quantite)||1); });
   var remisePct = parseFloat(document.getElementById('dl-remise-pct')?.value) || 0;
   var remiseEur = parseFloat(document.getElementById('dl-remise-eur')?.value) || 0;
-  if (remisePct > 0 && remiseEur === 0) remiseEur = +(total * remisePct / 100).toFixed(2);
   var totalHt = Math.max(0, total - remiseEur);
   // Lire les lignes depuis le DOM pour être sûr d'avoir les dernières valeurs
   var lignes = _dlLignes.map(function(l, i) {
@@ -1806,6 +1846,8 @@ function saveDevisLibreForm() {
     data.updatedAt = Date.now();
     list[_devisEdit] = data;
   } else {
+    // Regénérer le numéro sur la liste fraîche pour éviter les doublons multi-appareil
+    data.numero    = genDevisNumero();
     data.id        = _genId();
     data.updatedAt = Date.now();
     list.push(data);
