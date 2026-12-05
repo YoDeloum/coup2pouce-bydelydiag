@@ -356,6 +356,7 @@ function getMissionFormData() {
     qte_manuels[inp.dataset.diag] = Math.max(1, parseInt(inp.value) || 1);
   });
   return {
+    id:                   _genId(),   // Sera écrasé par l'id existant dans saveMissionForm() si mise à jour
     societe:              document.getElementById('m-societe')?.value           || '',
     nom:                  document.getElementById('m-nom')?.value              || '',
     prenom:               document.getElementById('m-prenom')?.value           || '',
@@ -376,14 +377,22 @@ function getMissionFormData() {
     total:                document.getElementById('m-total')?.value            || '',
     diags,
     qte_manuels,
+    updatedAt: Date.now(),
     savedAt: new Date().toISOString()
   };
 }
 
 function saveMissionForm() {
   var data = getMissionFormData();
-  if (currentMissionIdx !== null) missions[currentMissionIdx] = data;
-  else missions.push(data);
+  if (currentMissionIdx !== null) {
+    // Préserver l'id existant (lire depuis localStorage qui est toujours à jour après sync)
+    var freshList = JSON.parse(localStorage.getItem('dd_missions') || '[]');
+    var existing  = freshList[currentMissionIdx] || missions[currentMissionIdx] || {};
+    if (existing.id) data.id = existing.id;
+    missions[currentMissionIdx] = data;
+  } else {
+    missions.push(data);
+  }
   localStorage.setItem('dd_missions', JSON.stringify(missions));
   missionView = 'list';
   renderMissionScreen();
