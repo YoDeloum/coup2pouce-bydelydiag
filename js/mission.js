@@ -255,8 +255,7 @@ function renderMissionForm(body) {
       ${(function(){ var _p = getCompanyProfile(); return _p.url_espace_amiante ? '<button onclick="window.open(\''+_p.url_espace_amiante+'\',\'_blank\')" style="width:100%;padding:11px;border-radius:10px;border:1.5px solid #E5E7EB;background:#fff;color:#7C3AED;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;margin-bottom:8px">🔬 Mon espace amiante</button>' : ''; })()}
       ${(function(){ var _p = getCompanyProfile(); return _p.url_erp ? '<button onclick="window.open(\''+_p.url_erp+'\',\'_blank\')" style="width:100%;padding:11px;border-radius:10px;border:1.5px solid #E5E7EB;background:#fff;color:#B45309;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">📋 Mon espace ERP</button>' : ''; })()}
     </div>
-    ${currentMissionIdx !== null ? _renderDocumentsMission(m) : ''}
-    ${currentMissionIdx !== null ? _renderConsentBlock(m) : ''}
+    ${currentMissionIdx !== null ? '<button onclick="_ouvrirDossierClient()" style="width:100%;padding:12px;border-radius:10px;border:none;background:linear-gradient(135deg,#1B4332,#2D6A4F);color:#fff;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;margin-bottom:10px">📁 Dossier Client</button>' : ''}
     ${currentMissionIdx !== null ? '<button onclick="deleteMission()" style="width:100%;padding:12px;border-radius:10px;border:2px solid #EF4444;background:#fff;color:#EF4444;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit">🗑️ Supprimer cette mission</button>' : ''}`;
   // Calculer automatiquement le total depuis les tarifs au chargement
   setTimeout(function() {
@@ -266,13 +265,6 @@ function renderMissionForm(body) {
     var totalEl = document.getElementById('m-total');
     if (calcEl && totalEl && totalEl.value && parseFloat(totalEl.value) > 0) {
       calcEl.textContent = parseFloat(totalEl.value).toFixed(2) + ' €';
-    }
-    // Charger le statut du consentement ADEME si applicable
-    if (currentMissionIdx !== null) {
-      var currentM = missions[currentMissionIdx];
-      if (currentM && currentM.consentement_token) {
-        _loadConsentStatus(currentM.consentement_token);
-      }
     }
     // Autocomplétion clients
     if (typeof clientsAutocomplete === 'function') {
@@ -1000,53 +992,139 @@ function _telechargerDevisSigneDepuisMission(devisRef) {
 }
 
 /**
- * Génère le bloc HTML "Documents liés" dans la fiche mission.
- * Affiche les boutons de téléchargement du devis (et du devis signé si disponible).
+ * Ouvre le modal "Dossier Client" pour la mission courante.
+ * Regroupe : Devis PDF, Devis signé, Consentement ADEME, Facture(s).
+ * CGV et CGI exclus volontairement (inutiles une fois envoyés au client).
  */
-function _renderDocumentsMission(m) {
-  if (!m || !m.devis_ref) return '';
-  var allD = typeof getAllDevis === 'function' ? getAllDevis() : [];
-  var devis = null;
-  for (var i = 0; i < allD.length; i++) { if (allD[i].numero === m.devis_ref) { devis = allD[i]; break; } }
-  if (!devis) return '';
+function _ouvrirDossierClient() {
+  var m = currentMissionIdx !== null ? missions[currentMissionIdx] : null;
+  if (!m) return;
 
-  var hasSig = devis.signature && devis.signature.accepte
+  // ── Trouver le devis lié ──────────────────────────────────────────────────
+  var allD  = typeof getAllDevis === 'function' ? getAllDevis() : [];
+  var devis = null;
+  if (m.devis_ref) {
+    for (var i = 0; i < allD.length; i++) {
+      if (allD[i].numero === m.devis_ref) { devis = allD[i]; break; }
+    }
+  }
+  var hasSig  = devis && devis.signature && devis.signature.accepte
     && (devis.signature.signature_img || devis.signature.image);
   var safeRef = (m.devis_ref || '').replace(/'/g, '');
 
-  return '<div style="background:#F9FAFB;border:1.5px solid #E5E7EB;border-radius:12px;padding:14px 16px;margin-bottom:10px">'
-    + '<div style="font-size:12px;font-weight:800;color:#374151;text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px">📁 Documents — Devis N° ' + m.devis_ref + '</div>'
-    + '<div style="display:flex;gap:8px;flex-wrap:wrap">'
-    + '<button onclick="_telechargerDevisDepuisMission(\'' + safeRef + '\')" style="padding:8px 12px;border-radius:8px;border:1.5px solid #E5E7EB;background:#fff;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;color:#374151">📄 Devis PDF</button>'
-    + (hasSig ? '<button onclick="_telechargerDevisSigneDepuisMission(\'' + safeRef + '\')" style="padding:8px 12px;border-radius:8px;border:none;background:linear-gradient(135deg,#059669,#2D6A4F);color:#fff;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit">📄 Devis signé</button>' : '')
+  // ── Trouver les factures liées (par numéro de devis source) ──────────────
+  var allF     = typeof getAllFactures === 'function' ? getAllFactures() : [];
+  var factures = m.devis_ref
+    ? allF.filter(function(f) { return f.numero === m.devis_ref; })
+    : [];
+
+  // ── Consentement ─────────────────────────────────────────────────────────
+  var token      = m.consentement_token || '';
+  var consentUrl = token ? (window.location.origin + '/consentement.html?token=' + token) : '';
+
+  // ── Construction du HTML du modal ─────────────────────────────────────────
+  var html = '';
+
+  // En-tête
+  html += '<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px">'
+    + '<div>'
+    + '<div style="font-size:16px;font-weight:800;color:#1B4332">📁 Dossier Client</div>'
+    + '<div style="font-size:12px;color:#6B7280;margin-top:3px">'
+    + ((m.prenom || m.nom) ? ((m.prenom || '') + ' ' + (m.nom || '')).trim() : 'Mission')
+    + (m.devis_ref ? ' — Devis N° ' + m.devis_ref : '')
     + '</div>'
+    + '</div>'
+    + '<button onclick="_fermerDossierClient()" style="background:none;border:none;font-size:22px;cursor:pointer;color:#6B7280;padding:0 4px;line-height:1;flex-shrink:0">✕</button>'
     + '</div>';
+
+  // ─ Section Devis ─
+  if (m.devis_ref) {
+    html += '<div style="background:#F9FAFB;border:1.5px solid #E5E7EB;border-radius:12px;padding:14px 16px;margin-bottom:10px">'
+      + '<div style="font-size:11px;font-weight:800;color:#374151;text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px">📄 Devis N° ' + m.devis_ref + '</div>';
+    if (devis) {
+      html += '<div style="display:flex;gap:8px;flex-wrap:wrap">'
+        + '<button onclick="_telechargerDevisDepuisMission(\'' + safeRef + '\')" style="padding:9px 14px;border-radius:8px;border:1.5px solid #E5E7EB;background:#fff;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;color:#374151">📄 Devis PDF</button>'
+        + (hasSig
+            ? '<button onclick="_telechargerDevisSigneDepuisMission(\'' + safeRef + '\')" style="padding:9px 14px;border-radius:8px;border:none;background:linear-gradient(135deg,#059669,#2D6A4F);color:#fff;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit">✅ Devis signé</button>'
+            : '<span style="font-size:12px;color:#9CA3AF;padding:9px 0;display:inline-block">Pas encore signé</span>')
+        + '</div>';
+    } else {
+      html += '<div style="font-size:12px;color:#9CA3AF">Devis N° ' + m.devis_ref + ' introuvable en local.</div>';
+    }
+    html += '</div>';
+  }
+
+  // ─ Section Consentement ADEME ─
+  html += '<div id="consent-block" style="background:#EFF6FF;border:1.5px solid #BFDBFE;border-radius:12px;padding:14px 16px;margin-bottom:10px">'
+    + '<div style="font-size:11px;font-weight:800;color:#1E40AF;text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">📝 Consentement ADEME</div>';
+  if (token) {
+    html += '<div id="consent-status" style="font-size:13px;color:#6B7280;margin-bottom:10px">⏳ Vérification...</div>'
+      + '<div style="display:flex;gap:8px;flex-wrap:wrap">'
+      + '<button onclick="_copierLienConsentement(\'' + consentUrl + '\')" style="padding:8px 12px;border-radius:8px;border:1.5px solid #BFDBFE;background:#fff;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;color:#1E40AF">📋 Copier le lien</button>'
+      + '<button id="consent-pdf-btn" onclick="_voirConsentement(\'' + token + '\')" style="display:none;padding:8px 12px;border-radius:8px;border:none;background:#1E40AF;color:#fff;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit">⬇️ Télécharger PDF</button>'
+      + '</div>';
+  } else {
+    html += '<div style="font-size:12px;color:#6B7280">Envoyez d\'abord le mail de confirmation RDV pour générer automatiquement le lien de consentement.</div>';
+  }
+  html += '</div>';
+
+  // ─ Section Factures ─
+  html += '<div style="background:#FFFBEB;border:1.5px solid #FDE68A;border-radius:12px;padding:14px 16px;margin-bottom:4px">'
+    + '<div style="font-size:11px;font-weight:800;color:#92400E;text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px">🧾 Factures (' + factures.length + ')</div>';
+  if (factures.length === 0) {
+    html += '<div style="font-size:12px;color:#9CA3AF">Aucune facture liée à ce dossier.</div>';
+  } else {
+    for (var j = 0; j < factures.length; j++) {
+      var fct       = factures[j];
+      var fctIdx    = allF.indexOf(fct);
+      var isAcompte = fct.type_facture === 'acompte';
+      var montant   = parseFloat(fct.prix_final && fct.prix_final > 0 ? fct.prix_final : fct.total_ht) || 0;
+      var pdfFn     = isAcompte ? 'genererPDFFactureAcompte' : 'genererPDFFacture';
+      html += '<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;'
+        + (j < factures.length - 1 ? 'border-bottom:1px solid #FDE68A;' : '') + '">'
+        + '<div>'
+        + '<div style="font-size:13px;font-weight:700;color:#374151">'
+        + (fct.numero_facture || '—')
+        + (isAcompte ? ' <span style="font-size:10px;font-weight:800;background:#0891B2;color:#fff;border-radius:20px;padding:1px 7px;vertical-align:middle">Acompte</span>' : '')
+        + '</div>'
+        + (montant > 0 ? '<div style="font-size:11px;color:#6B7280">' + montant.toFixed(2) + ' € HT — ' + (fct.statut || 'Facturé') + '</div>' : '')
+        + '</div>'
+        + '<button onclick="' + pdfFn + '(getAllFactures()[' + fctIdx + '])" '
+        + 'style="padding:7px 12px;border-radius:8px;border:1.5px solid #FDE68A;background:#fff;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;color:#92400E;flex-shrink:0">📄 PDF</button>'
+        + '</div>';
+    }
+  }
+  html += '</div>';
+
+  // ── Injection du modal dans le DOM ───────────────────────────────────────
+  var existing = document.getElementById('dossier-client-overlay');
+  if (existing) existing.remove();
+
+  var overlay = document.createElement('div');
+  overlay.id = 'dossier-client-overlay';
+  overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);z-index:9999;display:flex;align-items:flex-end;justify-content:center';
+  overlay.addEventListener('click', function(e) {
+    if (e.target === overlay) _fermerDossierClient();
+  });
+
+  var sheet = document.createElement('div');
+  sheet.style.cssText = 'background:#fff;border-radius:20px 20px 0 0;width:100%;max-width:520px;max-height:90vh;overflow-y:auto;padding:20px 16px 36px;box-sizing:border-box';
+  sheet.innerHTML = html;
+  overlay.appendChild(sheet);
+  document.body.appendChild(overlay);
+
+  // ── Charger le statut consentement si token présent ──────────────────────
+  if (token) {
+    _loadConsentStatus(token);
+  }
 }
 
 /**
- * Génère le bloc HTML affichant le statut du consentement ADEME
- * dans la fiche mission. Appelé de manière synchrone (rendu HTML),
- * puis _loadConsentStatus() rafraîchit asynchronement via Firestore.
+ * Ferme le modal "Dossier Client"
  */
-function _renderConsentBlock(m) {
-  var token = m && m.consentement_token;
-  if (!token) {
-    // Pas encore de lien consentement envoyé
-    return '<div style="background:#EFF6FF;border:1.5px solid #BFDBFE;border-radius:12px;padding:14px 16px;margin-bottom:10px">'
-      + '<div style="font-size:12px;font-weight:800;color:#1E40AF;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">📝 Consentement ADEME</div>'
-      + '<div style="font-size:12px;color:#6B7280;margin-bottom:10px">Envoyez d\'abord le mail de confirmation RDV (bouton ci-dessus) pour générer automatiquement le lien de consentement.</div>'
-      + '</div>';
-  }
-
-  var consentUrl = window.location.origin + '/consentement.html?token=' + token;
-  return '<div id="consent-block" style="background:#EFF6FF;border:1.5px solid #BFDBFE;border-radius:12px;padding:14px 16px;margin-bottom:10px">'
-    + '<div style="font-size:12px;font-weight:800;color:#1E40AF;text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">📝 Consentement ADEME</div>'
-    + '<div id="consent-status" style="font-size:13px;color:#6B7280;margin-bottom:10px">⏳ Vérification...</div>'
-    + '<div style="display:flex;gap:8px;flex-wrap:wrap">'
-    + '<button onclick="_copierLienConsentement(\'' + consentUrl + '\')" style="padding:8px 12px;border-radius:8px;border:1.5px solid #BFDBFE;background:#fff;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;color:#1E40AF">📋 Copier le lien</button>'
-    + '<button id="consent-pdf-btn" onclick="_voirConsentement(\'' + token + '\')" style="display:none;padding:8px 12px;border-radius:8px;border:none;background:#1E40AF;color:#fff;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit">⬇️ Télécharger PDF</button>'
-    + '</div>'
-    + '</div>';
+function _fermerDossierClient() {
+  var overlay = document.getElementById('dossier-client-overlay');
+  if (overlay) overlay.remove();
 }
 
 /**
