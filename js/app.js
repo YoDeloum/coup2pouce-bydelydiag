@@ -5,19 +5,26 @@
 // ─── RENDU PAGE D'ACCUEIL ───
 function renderHome() {
   var grid = document.getElementById('cards-grid');
+  var subtitles = {
+    'DPE':      'Diagnostic énergétique',
+    'Amiante':  'Repérage amiante',
+    'Plomb':    'CREP',
+    'Termites': 'État parasitaire',
+    'Elec':     'État installation',
+    'Gaz':      'État installation',
+    'ERP':      'Risques et pollutions',
+    'Certif':   'Cycle de certification',
+    'Materiel': 'Équipements terrain',
+    'Carrez':   'Loi Carrez & Boutin'
+  };
   grid.innerHTML = KEYS.map(function(k) {
     var d    = DATA[k];
     var done = scores[k];
-    return '<div class="mod-card" onclick="openModule(\'' + k + '\')" style="border-color:' + (done !== undefined ? d.color+'66' : '#E2E5F0') + '">'
-      + '<div style="position:absolute;top:-8px;right:-8px;width:70px;height:70px;background:radial-gradient(circle,' + d.color + '18,transparent 70%);pointer-events:none"></div>'
+    var sub  = subtitles[k] || d.label;
+    return '<div class="mod-card" onclick="openModule(\'' + k + '\')" style="border-color:' + (done !== undefined ? d.color+'66' : '#D1FAE5') + '">'
       + '<div class="mod-icon">' + d.icon + '</div>'
-      + '<div class="mod-label" style="color:' + d.color + '">' + d.label + '</div>'
-      + '<div class="mod-title">' + d.full + '</div>'
-      + '<div class="tags">'
-      + '<span class="tag" style="background:' + d.color + '18;color:' + d.color + '">' + d.cours.length + ' modules</span>'
-      + '<span class="tag" style="background:#fafaf8;color:#6B7280">' + d.fiches.length + ' fiches</span>'
-      + '</div>'
-      + '<span class="start-hint">→ Consulter</span>'
+      + '<div class="mod-name">' + d.label + '</div>'
+      + '<div class="mod-sub">' + sub + '</div>'
       + '</div>';
   }).join('');
   updateGlobalProg();
@@ -48,6 +55,8 @@ function openModule(key) {
   var d = DATA[key];
   document.getElementById('header-right').innerHTML =
     '<span style="font-size:18px">' + d.icon + '</span> <strong style="font-size:13px;margin-left:5px">' + d.label + '</strong>';
+  var bar = document.getElementById('home-bottom-bar');
+  if (bar) bar.style.display = 'none';
   showTab('cours');
   history.pushState({ module: key }, '', '#' + key);
 }
@@ -57,6 +66,8 @@ function showHome() {
   document.getElementById('home').style.display   = 'block';
   document.getElementById('module').style.display = 'none';
   document.getElementById('back-btn').style.display = 'none';
+  var bar = document.getElementById('home-bottom-bar');
+  if (bar) bar.style.display = 'flex';
   if (location.hash) history.replaceState({}, '', location.pathname + location.search);
   _checkPushBanner();
   renderHome();
@@ -198,74 +209,74 @@ function showTab(tab) {
 function renderMateriel() {
   document.getElementById('tab-content-cours').innerHTML = `
     <div style="padding-bottom:20px">
-      <p style="font-size:13px;color:#6B7280;margin-bottom:20px;line-height:1.6">Matériel sélectionné par DELY DIAG au meilleur rapport qualité/prix.</p>
+      <p style="font-size:13px;color:#6B7280;margin-bottom:20px;line-height:1.6">Matériel sélectionné par DELY DIAG au meilleur rapport qualité/prix. Appuyez sur une carte pour accéder au produit.</p>
       <div class="mat-section">
         <div class="mat-section-title" style="background:#E8650A18;color:#E8650A">🌡️ DPE</div>
         <div class="mat-grid">
-          <div class="mat-card" style="border-color:#E8650A33">
-            <div class="mat-card-top"><div class="mat-icon" style="background:#E8650A18">📏</div><div><div class="mat-name">Laser-mètre CIGMAN CD-120G</div></div></div>
-            <div class="mat-desc">Mesure laser de précision rechargeable — indispensable pour les relevés de surface lors du DPE.</div>
-            <a href="https://www.amazon.fr/CIGMAN-Appareil-CD-120G-pr%C3%A9cision-Rechargeable/dp/B0D4YXVH77" target="_blank" class="mat-link mat-link-amazon">🛒 Voir sur Amazon</a>
+          <div class="mat-card" style="border-color:#E8650A33" onclick="window.open('https://www.amazon.fr/CIGMAN-Appareil-CD-120G-pr%C3%A9cision-Rechargeable/dp/B0D4YXVH77','_blank')">
+            <div class="mat-icon" style="background:#E8650A18">📏</div>
+            <div class="mat-name">Laser-mètre CIGMAN</div>
+            <span class="mat-badge" style="background:#FF990022;color:#E07000">🛒 Amazon</span>
           </div>
-          <div class="mat-card" style="border-color:#E8650A33">
-            <div class="mat-card-top"><div class="mat-icon" style="background:#E8650A18">🌡️</div><div><div class="mat-name">Vitromètre laser</div></div></div>
-            <div class="mat-desc">Mesure l'épaisseur des vitrages sans démontage — identifie simple, double ou triple vitrage.</div>
-            <a href="https://www.testoon.com/shop/mergauge-gauge-32802" target="_blank" class="mat-link mat-link-testoon">🔗 Voir sur Testoon</a>
+          <div class="mat-card" style="border-color:#E8650A33" onclick="window.open('https://www.testoon.com/shop/mergauge-gauge-32802','_blank')">
+            <div class="mat-icon" style="background:#E8650A18">🌡️</div>
+            <div class="mat-name">Vitromètre laser</div>
+            <span class="mat-badge" style="background:#0284C722;color:#0284C7">🔗 Testoon</span>
           </div>
-          <div class="mat-card" style="border-color:#E8650A33">
-            <div class="mat-card-top"><div class="mat-icon" style="background:#E8650A18">🔍</div><div><div class="mat-name">Caméra endoscopique</div></div></div>
-            <div class="mat-desc">Inspection des zones inaccessibles — semi-rigide avec éclairage LED.</div>
-            <a href="https://www.amazon.fr/Endoscopique-Ferdiiz-Inspection-Canalisation-Semi-Rigide/dp/B0DMK6P7V5" target="_blank" class="mat-link mat-link-amazon">🛒 Voir sur Amazon</a>
+          <div class="mat-card" style="border-color:#E8650A33" onclick="window.open('https://www.amazon.fr/Endoscopique-Ferdiiz-Inspection-Canalisation-Semi-Rigide/dp/B0DMK6P7V5','_blank')">
+            <div class="mat-icon" style="background:#E8650A18">🔍</div>
+            <div class="mat-name">Caméra endoscopique</div>
+            <span class="mat-badge" style="background:#FF990022;color:#E07000">🛒 Amazon</span>
           </div>
         </div>
       </div>
       <div class="mat-section">
         <div class="mat-section-title" style="background:#3B82F618;color:#3B82F6">🔬 Amiante</div>
         <div class="mat-grid">
-          <div class="mat-card" style="border-color:#3B82F633">
-            <div class="mat-card-top"><div class="mat-icon" style="background:#3B82F618">🧴</div><div><div class="mat-name">Surfactant</div></div></div>
-            <div class="mat-desc">Liquide ajouté au pulvérisateur avant prélèvement — limite l'émission de fibres.</div>
-            <a href="https://www.testoon.com/shop/divsurfactant-surfactant-25152" target="_blank" class="mat-link mat-link-testoon">🔗 Voir sur Testoon</a>
+          <div class="mat-card" style="border-color:#3B82F633" onclick="window.open('https://www.testoon.com/shop/divsurfactant-surfactant-25152','_blank')">
+            <div class="mat-icon" style="background:#3B82F618">🧴</div>
+            <div class="mat-name">Surfactant</div>
+            <span class="mat-badge" style="background:#0284C722;color:#0284C7">🔗 Testoon</span>
           </div>
-          <div class="mat-card" style="border-color:#3B82F633">
-            <div class="mat-card-top"><div class="mat-icon" style="background:#3B82F618">🤐</div><div><div class="mat-name">Sachets minigrip (double ensachage)</div></div></div>
-            <div class="mat-desc">Double ensachage obligatoire des prélèvements amiante.</div>
-            <a href="https://www.testoon.com/shop/divsacamprekit-sacamprekit-25112" target="_blank" class="mat-link mat-link-testoon">🔗 Voir sur Testoon</a>
+          <div class="mat-card" style="border-color:#3B82F633" onclick="window.open('https://www.testoon.com/shop/divsacamprekit-sacamprekit-25112','_blank')">
+            <div class="mat-icon" style="background:#3B82F618">🤐</div>
+            <div class="mat-name">Sachets minigrip</div>
+            <span class="mat-badge" style="background:#0284C722;color:#0284C7">🔗 Testoon</span>
           </div>
         </div>
       </div>
       <div class="mat-section">
         <div class="mat-section-title" style="background:#8B5CF618;color:#8B5CF6">⚡ Électricité</div>
         <div class="mat-grid">
-          <div class="mat-card" style="border-color:#8B5CF633">
-            <div class="mat-card-top"><div class="mat-icon" style="background:#8B5CF618">⚡</div><div><div class="mat-name">Multifonction MW-9660 XL V2</div></div></div>
-            <div class="mat-desc">Appareil multifonction — test différentiel, impédance de boucle, continuité, isolement.</div>
-            <a href="https://www.testoon.com/shop/mw-9660-xl-v2-30583" target="_blank" class="mat-link mat-link-testoon">🔗 Voir sur Testoon</a>
+          <div class="mat-card" style="border-color:#8B5CF633" onclick="window.open('https://www.testoon.com/shop/mw-9660-xl-v2-30583','_blank')">
+            <div class="mat-icon" style="background:#8B5CF618">⚡</div>
+            <div class="mat-name">Multifonction MW-9660 XL V2</div>
+            <span class="mat-badge" style="background:#0284C722;color:#0284C7">🔗 Testoon</span>
           </div>
         </div>
       </div>
       <div class="mat-section">
         <div class="mat-section-title" style="background:#F59E0B18;color:#F59E0B">🔥 Gaz</div>
         <div class="mat-grid">
-          <div class="mat-card" style="border-color:#F59E0B33">
-            <div class="mat-card-top"><div class="mat-icon" style="background:#F59E0B18">💨</div><div><div class="mat-name">Testeur CO — KIMCO 110</div></div></div>
-            <div class="mat-desc">Détecteur de monoxyde de carbone — mesure en PPM.</div>
-            <a href="https://www.testoon.com/shop/kimco110-co110-42639" target="_blank" class="mat-link mat-link-testoon">🔗 Voir sur Testoon</a>
+          <div class="mat-card" style="border-color:#F59E0B33" onclick="window.open('https://www.testoon.com/shop/kimco110-co110-42639','_blank')">
+            <div class="mat-icon" style="background:#F59E0B18">💨</div>
+            <div class="mat-name">Testeur CO — KIMCO 110</div>
+            <span class="mat-badge" style="background:#0284C722;color:#0284C7">🔗 Testoon</span>
           </div>
-          <div class="mat-card" style="border-color:#F59E0B33">
-            <div class="mat-card-top"><div class="mat-icon" style="background:#F59E0B18">🏷️</div><div><div class="mat-name">Étiquettes DGI gaz</div></div></div>
-            <div class="mat-desc">Étiquettes de condamnation obligatoires en cas de Danger Grave et Immédiat.</div>
-            <a href="https://www.testoon.com/shop/divetiqgaz-etiqgaz-24855" target="_blank" class="mat-link mat-link-testoon">🔗 Voir sur Testoon</a>
+          <div class="mat-card" style="border-color:#F59E0B33" onclick="window.open('https://www.testoon.com/shop/divetiqgaz-etiqgaz-24855','_blank')">
+            <div class="mat-icon" style="background:#F59E0B18">🏷️</div>
+            <div class="mat-name">Étiquettes DGI gaz</div>
+            <span class="mat-badge" style="background:#0284C722;color:#0284C7">🔗 Testoon</span>
           </div>
         </div>
       </div>
       <div class="mat-section">
         <div class="mat-section-title" style="background:#22C55E18;color:#22C55E">🪲 Termites</div>
         <div class="mat-grid">
-          <div class="mat-card" style="border-color:#22C55E33">
-            <div class="mat-card-top"><div class="mat-icon" style="background:#22C55E18">🔩</div><div><div class="mat-name">Poinçon Stanley FatMax</div></div></div>
-            <div class="mat-desc">Poinçonnage des bois tous les 20 cm pour détecter insectes xylophages et champignons.</div>
-            <a href="https://www.amazon.fr/Stanley-0-65-491-Poin%C3%A7on-FatMax-diam%C3%A8tre-5-x-75-mm/dp/B008DI253G" target="_blank" class="mat-link mat-link-amazon">🛒 Voir sur Amazon</a>
+          <div class="mat-card" style="border-color:#22C55E33" onclick="window.open('https://www.amazon.fr/Stanley-0-65-491-Poin%C3%A7on-FatMax-diam%C3%A8tre-5-x-75-mm/dp/B008DI253G','_blank')">
+            <div class="mat-icon" style="background:#22C55E18">🔩</div>
+            <div class="mat-name">Poinçon Stanley FatMax</div>
+            <span class="mat-badge" style="background:#FF990022;color:#E07000">🛒 Amazon</span>
           </div>
         </div>
       </div>
