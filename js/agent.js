@@ -70,11 +70,12 @@ function agentImporterProfil(event) {
       var existing = profiles.findIndex(function(p) { return p.diag_uid === data.diag_uid; });
 
       var entry = {
-        diag_uid:    data.diag_uid,
-        profil:      data.profil,
-        tarifs:      data.tarifs || {},
-        imported_at: new Date().toISOString(),
-        nom_affiche: data.profil.nom_societe || data.profil.nom_responsable || 'Diagnostiqueur'
+        diag_uid:            data.diag_uid,
+        profil:              data.profil,
+        tarifs:              data.tarifs || {},
+        docs_reglementaires: data.docs_reglementaires || {},
+        imported_at:         new Date().toISOString(),
+        nom_affiche:         data.profil.nom_societe || data.profil.nom_responsable || 'Diagnostiqueur'
       };
 
       if (existing >= 0) {
