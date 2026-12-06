@@ -55,15 +55,17 @@ function openAgentDevisForm(devisId) {
 
 // ─── HTML du formulaire de devis agent ───────
 function _agentDevisFormHtml(devis, profil) {
-  var tarifs      = Object.assign({}, profil.tarifs || {});
-  var selDiags    = devis.diagnostics  || [];
-  var tarManuel   = devis.tarifs_manuels || {};
-  var societe     = (profil.profil && profil.profil.nom_societe) || profil.nom_affiche || '';
-  var diagsList   = [
+  var tarifs          = Object.assign({}, profil.tarifs || {});
+  var selDiags        = devis.diagnostics  || [];
+  var tarManuel       = devis.tarifs_manuels || {};
+  var prelevementsQte = devis.prelevements_qte || {};
+  var societe         = (profil.profil && profil.profil.nom_societe) || profil.nom_affiche || '';
+  var diagsList       = [
     'DPE','DPE Projeté','DPE Immeuble','Amiante','Prélèvement Amiante',
     'Plomb','Prélèvement Plomb','Électricité','Gaz','Termites',
     'ERP','Carrez','Boutin','Avant travaux','Avant démolition','Audit énergétique','Frais déplacement'
   ];
+  var PRELEVEMENTS_QTE_NOMS = ['Prélèvement Amiante', 'Prélèvement Plomb'];
 
   var periodOptions = ['Avant 1949','1949-1997','1997-2011','Après 2011'];
   var typeBienOptions = ['Appartement','Maison','Immeuble','Commerce','Local','Terrain','Autre'];
@@ -73,7 +75,8 @@ function _agentDevisFormHtml(devis, profil) {
   var diagsHtml = diagsList.map(function(nom) {
     var isSel   = selDiags.includes(nom);
     var prix    = tarManuel[nom] !== undefined ? tarManuel[nom] : (tarifs[nom] || 0);
-    var border  = isSel ? 'border-color:#6366F1;background:#EEF2FF' : '';
+    var isPrelev = PRELEVEMENTS_QTE_NOMS.indexOf(nom) !== -1;
+    var qte      = isPrelev ? (prelevementsQte[nom] || 1) : 1;
     return '<div class="ag-diag-item" onclick="agentToggleDiag(this,\'' + nom + '\')" '
       + 'data-nom="' + nom + '" '
       + 'style="display:flex;align-items:center;gap:8px;padding:8px;border-radius:10px;border:2px solid '
@@ -81,6 +84,13 @@ function _agentDevisFormHtml(devis, profil) {
       + ';cursor:pointer;margin-bottom:6px">'
       + '<input type="checkbox" ' + (isSel ? 'checked' : '') + ' readonly style="accent-color:#6366F1;pointer-events:none;width:16px;height:16px"/>'
       + '<span style="flex:1;font-size:13px;color:#1B4332">' + nom + '</span>'
+      + (isPrelev
+        ? '<span style="font-size:11px;color:#6B7280;white-space:nowrap">×</span>'
+          + '<input type="number" class="ag-qte-input" data-diag-qte="' + nom + '" value="' + qte + '" min="1" step="1" '
+          + 'onclick="event.stopPropagation()" onchange="agentUpdateDevisTotal()" '
+          + 'style="width:38px;padding:3px 4px;border-radius:5px;border:1px dashed #6EE7B7;font-size:12px;font-weight:700;color:#059669;text-align:center;background:transparent;outline:none;font-family:inherit"/>'
+          + '<span style="font-size:11px;color:#059669;font-weight:600">prél.</span>'
+        : '')
       + '<input type="number" class="ag-tarif-input" data-diag="' + nom + '" value="' + prix + '" min="0" step="5" '
       + 'onclick="event.stopPropagation()" onchange="agentUpdateDevisTotal()" '
       + 'style="width:56px;padding:4px 6px;border-radius:6px;border:1px dashed #A5B4FC;font-size:12px;font-weight:700;color:#6366F1;text-align:right;background:transparent;outline:none;font-family:inherit"/>'
@@ -282,12 +292,19 @@ function _agentDevisFormHtml(devis, profil) {
 
 // ─── Recalculer le total du formulaire ────────
 function agentUpdateDevisTotal() {
+  var _PRELEV_QTE = ['Prélèvement Amiante', 'Prélèvement Plomb'];
   var subtotal = 0;
   document.querySelectorAll('.ag-diag-item').forEach(function(el) {
     var cb = el.querySelector('input[type="checkbox"]');
     if (cb && cb.checked) {
-      var inp = el.querySelector('.ag-tarif-input');
-      subtotal += parseFloat(inp ? inp.value : 0) || 0;
+      var nom    = el.getAttribute('data-nom') || '';
+      var inp    = el.querySelector('.ag-tarif-input');
+      var tarif  = parseFloat(inp ? inp.value : 0) || 0;
+      var qteInp = el.querySelector('.ag-qte-input');
+      var qte    = (_PRELEV_QTE.indexOf(nom) !== -1 && qteInp)
+                   ? (Math.max(1, parseInt(qteInp.value) || 1))
+                   : 1;
+      subtotal += tarif * qte;
     }
   });
 
@@ -323,17 +340,28 @@ function agentToggleDiag(el, nom) {
 
 // ─── Collecter les données du formulaire ─────
 function _collectAgentDevisForm() {
-  var selDiags    = [];
-  var tarifsMan   = {};
+  var _PRELEV_QTE_NOMS = ['Prélèvement Amiante', 'Prélèvement Plomb'];
+  var selDiags        = [];
+  var tarifsMan       = {};
+  var prelevementsQte = {};
   document.querySelectorAll('.ag-diag-item').forEach(function(el) {
     var cb  = el.querySelector('input[type="checkbox"]');
     var nom = el.getAttribute('data-nom');
     var inp = el.querySelector('.ag-tarif-input');
     var val = parseFloat(inp ? inp.value : 0) || 0;
     tarifsMan[nom] = val;
+    if (_PRELEV_QTE_NOMS.indexOf(nom) !== -1) {
+      var qteInp = el.querySelector('.ag-qte-input');
+      prelevementsQte[nom] = Math.max(1, parseInt(qteInp ? qteInp.value : 1) || 1);
+    }
     if (cb && cb.checked) selDiags.push(nom);
   });
-  var subtotal  = selDiags.reduce(function(s, nom) { return s + (tarifsMan[nom] || 0); }, 0);
+  // Sous-total en tenant compte des quantités prélèvements
+  var subtotal = selDiags.reduce(function(s, nom) {
+    var t = tarifsMan[nom] || 0;
+    var q = (_PRELEV_QTE_NOMS.indexOf(nom) !== -1) ? (prelevementsQte[nom] || 1) : 1;
+    return s + t * q;
+  }, 0);
   var remise    = parseFloat((document.getElementById('ag-remise') || {}).value) || 0;
   var total     = Math.max(0, subtotal - remise);
   var prixFinal = parseFloat((document.getElementById('ag-prix_final') || {}).value) || 0;
@@ -355,6 +383,7 @@ function _collectAgentDevisForm() {
     has_gaz:              (document.getElementById('ag-has_gaz') || {}).value || 'non',
     diagnostics:          selDiags,
     tarifs_manuels:       tarifsMan,
+    prelevements_qte:     prelevementsQte,
     remise:               remise,
     total_ht:             total,
     prix_final:           prixFinal > 0 ? prixFinal : 0
@@ -503,7 +532,8 @@ function agentEnvoyerDevis(devisId) {
 
   // ── 1. Générer le token de signature ─────────────────────────────
   var token   = _generateUUID();
-  var signUrl = 'https://coup2pouce-bydelydiag.netlify.app/sign.html?token=' + token;
+  // E2a — URL dynamique (plus de lien hardcodé)
+  var signUrl = window.location.origin + '/sign.html?token=' + token;
 
   // ── 2. Préparer les données Firestore pour la page de signature ──
   var montant   = devis.prix_final > 0 ? devis.prix_final : (devis.total_ht || 0);
@@ -532,13 +562,54 @@ function agentEnvoyerDevis(devisId) {
 
   var _FS_PROJECT = 'coup2pouce-by-delydiag';
   var _FS_KEY     = 'AIzaSy' + 'ATgMy3v5Uj7xdSoql7xoNgrUmtqERm5G4';
-  var fsUrl       = 'https://firestore.googleapis.com/v1/projects/' + _FS_PROJECT
-    + '/databases/(default)/documents/signatures/' + token + '?key=' + _FS_KEY;
+  var _FS_SIG_BASE = 'https://firestore.googleapis.com/v1/projects/' + _FS_PROJECT
+    + '/databases/(default)/documents/signatures/';
+  var fsUrl       = _FS_SIG_BASE + token + '?key=' + _FS_KEY;
 
-  // ── 3. Sauvegarder token dans le devis local ──────────────────────
+  // ── 3. Sauvegarder tokens (signature + invariant + upload) dans le devis local ──
   allDev[idx].signature_token = token;
   allDev[idx].signature_url   = signUrl;
+
+  // E2d — Générer tokens invariant fiscal + upload documents
+  var _invToken = _generateUUID();
+  var _uplToken = _generateUUID();
+  var _invUrl   = window.location.origin + '/invariant.html?token=' + _invToken;
+  var _uplUrl   = window.location.origin + '/upload.html?token='    + _uplToken;
+  allDev[idx].invariant_token = _invToken;
+  allDev[idx].invariant_url   = _invUrl;
+  allDev[idx].upload_token    = _uplToken;
+  allDev[idx].upload_url      = _uplUrl;
   saveAgentDevis(allDev);
+
+  // Créer les entrées Firestore pour invariant + upload (asynchrone — non bloquant)
+  var _uid2 = localStorage.getItem('fb_uid') || '';
+  fetch(_FS_SIG_BASE + _invToken + '?key=' + _FS_KEY, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: {
+      type:         { stringValue: 'invariant' },
+      uid:          { stringValue: 'agent-' + (devis.diag_uid || '') },
+      devisNumero:  { stringValue: devis.numero       || '' },
+      bienAdresse:  { stringValue: devis.bien_adresse || '' },
+      bienType:     { stringValue: devis.typeBien     || '' },
+      clientPrenom: { stringValue: devis.client_prenom || '' },
+      clientNom:    { stringValue: devis.client_nom    || '' },
+      filled:       { booleanValue: false },
+      createdAt:    { stringValue: new Date().toISOString() }
+    }})
+  }).catch(function() {});
+  fetch(_FS_SIG_BASE + _uplToken + '?key=' + _FS_KEY, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: {
+      type:         { stringValue: 'upload' },
+      uid:          { stringValue: 'agent-' + (devis.diag_uid || '') },
+      devisNumero:  { stringValue: devis.numero       || '' },
+      bienAdresse:  { stringValue: devis.bien_adresse || '' },
+      clientPrenom: { stringValue: devis.client_prenom || '' },
+      clientNom:    { stringValue: devis.client_nom    || '' },
+      documents:    { stringValue: '[]' },
+      createdAt:    { stringValue: new Date().toISOString() }
+    }})
+  }).catch(function() {});
 
   // ── 4. Écrire dans Firestore ──────────────────────────────────────
   fetch(fsUrl, {
@@ -567,12 +638,12 @@ function agentEnvoyerDevis(devisId) {
         var reader  = new FileReader();
         reader.onload = function(e) {
           var attachments = [{ filename: pdfResult.filename, content: e.target.result.split(',')[1] }];
-          // Ajouter les docs réglementaires depuis le profil de l'agent (localStorage)
+          // E2b — Docs réglementaires depuis le profil importé (.c2p), pas depuis l'agent
           try {
-            var _agentDocs = JSON.parse(localStorage.getItem('dd_docs_reglementaires') || '{}');
+            var _diagDocs = profil.docs_reglementaires || {};
             ['consentement', 'cgv', 'cgi'].forEach(function(id) {
-              if (_agentDocs[id] && _agentDocs[id].data) {
-                attachments.push({ filename: _agentDocs[id].name || (id + '.pdf'), content: _agentDocs[id].data.split(',')[1] });
+              if (_diagDocs[id] && _diagDocs[id].data) {
+                attachments.push({ filename: _diagDocs[id].name || (id + '.pdf'), content: _diagDocs[id].data.split(',')[1] });
               }
             });
           } catch(e) {}
@@ -592,7 +663,7 @@ function agentEnvoyerDevis(devisId) {
     var subject  = 'Votre devis N° ' + (d.numero || '') + ' — ' + (d.bien_adresse || '');
     var diagsList = (d.diagnostics || []).join(', ') || '';
 
-    // ── 6. HTML de l'email ────────────────────────────────────────
+    // ── 6. HTML de l'email (coloris agent conservé + structure identique au diagnostiqueur) ─
     var html = '<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;background:#fff">'
       + '<div style="background:linear-gradient(135deg,#6366F1,#4F46E5);padding:24px 32px;border-radius:12px 12px 0 0">'
       + '<h1 style="color:#fff;margin:0;font-size:22px">' + societe + '</h1>'
@@ -613,11 +684,24 @@ function agentEnvoyerDevis(devisId) {
       + (p.lien_paiement
         ? '<a href="' + p.lien_paiement + '" style="display:inline-block;padding:12px 24px;background:linear-gradient(135deg,#6366F1,#4F46E5);color:#fff;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px;margin-bottom:16px">💳 Payer en ligne</a><br>'
         : '')
+      // Bouton signature
       + '<div style="text-align:center;margin:24px 0">'
       + '<a href="' + signUrl + '" style="display:inline-block;padding:16px 32px;background:linear-gradient(135deg,#059669,#10B981);color:#fff;text-decoration:none;border-radius:12px;font-size:16px;font-weight:700">'
       + '✅ Accepter &amp; signer ce devis</a>'
       + '</div>'
-      + '<p style="font-size:12px;color:#9CA3AF;text-align:center">Ce lien vous permet de signer électroniquement votre accord.</p>'
+      + '<p style="font-size:12px;color:#9CA3AF;text-align:center">Ou copiez ce lien : ' + signUrl + '</p>'
+      // E2c — Bloc invariant fiscal (identique à _buildEmailHtml)
+      + '<div style="text-align:center;margin:16px 0;padding:14px;background:#fffbeb;border:1.5px solid #fcd34d;border-radius:10px">'
+      + '<p style="font-size:12px;font-weight:700;color:#92400e;margin-bottom:10px">📋 Invariant fiscal — obligatoire</p>'
+      + '<a href="' + _invUrl + '" style="display:inline-block;padding:12px 24px;background:linear-gradient(135deg,#F59E0B,#D97706);color:#fff;text-decoration:none;border-radius:10px;font-size:14px;font-weight:700">📋 Remplir mon invariant fiscal</a>'
+      + '<p style="font-size:11px;color:#9ca3af;margin-top:7px">Ou copiez ce lien : ' + _invUrl + '</p>'
+      + '</div>'
+      // E2c — Bloc upload documents (identique à _buildEmailHtml)
+      + '<div style="text-align:center;margin:16px 0;padding:14px;background:#eff6ff;border:1.5px solid #bfdbfe;border-radius:10px">'
+      + '<p style="font-size:12px;font-weight:700;color:#1D4ED8;margin-bottom:10px">📂 Envoyez vos documents</p>'
+      + '<a href="' + _uplUrl + '" style="display:inline-block;padding:12px 24px;background:linear-gradient(135deg,#3B82F6,#2563EB);color:#fff;text-decoration:none;border-radius:10px;font-size:14px;font-weight:700">📂 Envoyer mes documents</a>'
+      + '<p style="font-size:11px;color:#9ca3af;margin-top:7px">Ou copiez ce lien : ' + _uplUrl + '</p>'
+      + '</div>'
       + '<p style="color:#374151;margin-top:24px">Cordialement,<br><strong>' + (p.nom_responsable || societe) + '</strong></p>'
       + '</div>'
       + '<div style="padding:12px 32px;font-size:11px;color:#9ca3af;border:1px solid #E5E7EB;border-top:none;border-radius:0 0 8px 8px;background:#fff">'
@@ -663,6 +747,23 @@ function agentEnvoyerDevis(devisId) {
       var all2 = getAgentDevis();
       var i2   = all2.findIndex(function(d) { return d.id === devisId; });
       if (i2 >= 0) { all2[i2].envoye = true; saveAgentDevis(all2); }
+
+      // E2e — Écrire le devis dans l'espace Firestore du diagnostiqueur
+      // → à sa prochaine ouverture de l'appli, le devis apparaîtra dans dd_devis_list
+      var _agentFbUid = localStorage.getItem('fb_uid') || '';
+      var _diagUid    = devis.diag_uid || '';
+      var _diagDevisUrl = 'https://firestore.googleapis.com/v1/projects/' + _FS_PROJECT
+        + '/databases/(default)/documents/userdata_big/' + _diagUid
+        + '/devis/' + devis.id + '?key=' + _FS_KEY;
+      var _devisForDiag = JSON.parse(JSON.stringify(allDev[i2 >= 0 ? i2 : idx] || allDev[idx]));
+      _devisForDiag.created_by_agent = true;
+      _devisForDiag.agent_uid        = _agentFbUid;
+      fetch(_diagDevisUrl, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fields: { value: { stringValue: JSON.stringify(_devisForDiag) } } })
+      }).catch(function() {});  // Non bloquant — déjà envoyé
+
       alert('✅ Devis envoyé à ' + allDev[idx].client_email
         + '\n\nLe client peut signer via le lien dans l\'email.\nUtilise 🔄 pour vérifier la signature.');
       renderAgentDevisList();
@@ -967,7 +1068,9 @@ function agAddLot(data) {
   var typeBienOptions = ['Appartement','Maison','Immeuble','Commerce','Local','Terrain','Autre'];
   function selOpt(val, match) { return val === match ? ' selected' : ''; }
 
-  var FORFAITS_UNIQUES = ['ERP', 'Frais déplacement'];
+  var FORFAITS_UNIQUES    = ['ERP', 'Frais déplacement'];
+  var SP_PRELEV_QTE_NOMS  = ['Prélèvement Amiante', 'Prélèvement Plomb'];
+  var spPrelevQte         = data.prelevements_qte || {};
   var diagsParBienList = diagsList.filter(function(n){ return FORFAITS_UNIQUES.indexOf(n) === -1; });
   var diagsForfaitList = diagsList.filter(function(n){ return FORFAITS_UNIQUES.indexOf(n) !== -1; });
 
@@ -979,9 +1082,10 @@ function agAddLot(data) {
                    ? data.tarifs_manuels[nom] : (tarifs[nom] || 0);
     var isForf   = FORFAITS_UNIQUES.indexOf(nom) !== -1;
     var isDAPP   = (nom === 'DAPP');
+    var isPrelev = SP_PRELEV_QTE_NOMS.indexOf(nom) !== -1;
+    var spQte    = isPrelev ? (spPrelevQte[nom] || 1) : 1;
     // DAPP visible seulement si Location + Appartement
     var dappShow = isDAPP && (_agSpTxn === 'Location') && (data.typeBien === 'Appartement');
-    var hideStyle = isDAPP && !dappShow ? 'display:none;' : '';
     var borderC  = isSel ? (isForf ? '#F59E0B' : '#6366F1') : '#E2E5F0';
     var bgC      = isSel ? (isForf ? '#FFFBEB' : '#EEF2FF') : '#FAFAFA';
     var priceC   = isForf ? '#D97706' : '#6366F1';
@@ -992,6 +1096,13 @@ function agAddLot(data) {
       + '<input type="checkbox"' + (isSel?' checked':'') + ' readonly style="accent-color:' + (isForf?'#D97706':'#6366F1') + ';pointer-events:none;width:14px;height:14px"/>'
       + '<span style="flex:1;font-size:12px">' + nom + '</span>'
       + (isDAPP ? '<span style="font-size:9px;color:#F59E0B;font-weight:700;margin-right:2px">Liste A</span>' : '')
+      + (isPrelev
+        ? '<span style="font-size:10px;color:#6B7280">×</span>'
+          + '<input type="number" class="ag-sp-qte-prelev" data-diag-qte="' + nom + '" value="' + spQte + '" min="1" step="1"'
+          + ' onclick="event.stopPropagation()" onchange="agSpUpdateLotTotal(' + idx + ')"'
+          + ' style="width:34px;padding:2px 3px;border-radius:4px;border:1px dashed #6EE7B7;font-size:10px;font-weight:700;color:#059669;text-align:center;background:transparent;outline:none;font-family:inherit"/>'
+          + '<span style="font-size:9px;color:#059669;font-weight:600">p.</span>'
+        : '')
       + '<input type="number" class="ag-sp-prix" data-diag="' + nom + '" value="' + prix + '" min="0" step="5"'
       + ' onclick="event.stopPropagation()" onchange="agSpUpdateLotTotal(' + idx + ')"'
       + ' style="width:56px;padding:3px 5px;border-radius:5px;border:1px dashed ' + priceBorder + ';font-size:11px;font-weight:700;color:' + priceC + ';text-align:right;background:transparent;outline:none;font-family:inherit"/> €</div>';
@@ -1103,20 +1214,27 @@ function agSpToggleDiag(el) {
 
 // ─── Recalculer le total d'un lot ─────────────────────────────────
 // ERP et Frais déplacement sont comptés UNE SEULE FOIS (forfait unique)
-// Tous les autres diagnostics sont multipliés par la quantité de biens
+// Prélèvement Amiante/Plomb sont multipliés par leur propre quantité de prélèvements
+// Tous les autres diagnostics sont multipliés par la quantité de biens (lot qte)
 function agSpUpdateLotTotal(idx) {
   var container = document.getElementById('ag-lot-' + idx + '-diags');
   if (!container) return;
-  var _FORFAITS = ['ERP', 'Frais déplacement'];
+  var _FORFAITS    = ['ERP', 'Frais déplacement'];
+  var _SP_PRELEV   = ['Prélèvement Amiante', 'Prélèvement Plomb'];
   var subParBien = 0;
   var subForfait = 0;
   container.querySelectorAll('.ag-sp-diag-item').forEach(function(el) {
     var cb = el.querySelector('input[type="checkbox"]');
     if (cb && cb.checked) {
-      var nom = el.getAttribute('data-nom');
-      var inp = el.querySelector('.ag-sp-prix');
-      var val = parseFloat(inp ? inp.value : 0) || 0;
-      if (_FORFAITS.indexOf(nom) !== -1) {
+      var nom    = el.getAttribute('data-nom');
+      var inp    = el.querySelector('.ag-sp-prix');
+      var val    = parseFloat(inp ? inp.value : 0) || 0;
+      // Pour les prélèvements : multiplier par la quantité de prélèvements saisie
+      if (_SP_PRELEV.indexOf(nom) !== -1) {
+        var qtePrelevInp = el.querySelector('.ag-sp-qte-prelev');
+        var qtePrelev    = Math.max(1, parseInt(qtePrelevInp ? qtePrelevInp.value : 1) || 1);
+        subParBien += val * qtePrelev;
+      } else if (_FORFAITS.indexOf(nom) !== -1) {
         subForfait += val;
       } else {
         subParBien += val;
@@ -1185,21 +1303,33 @@ function _collectAgentLotsFromDOM() {
     var remise   = parseFloat(remiseEl ? remiseEl.value : '') || 0;
     var manuel   = parseFloat(manuelEl ? manuelEl.value : '') || 0;
 
-    var diags       = [];
-    var tarifsMan   = {};
-    var subParBien  = 0;
-    var subForfait  = 0;
-    var _FORFAITS_C = ['ERP', 'Frais déplacement'];
+    var diags           = [];
+    var tarifsMan       = {};
+    var prelevementsQte = {};
+    var subParBien      = 0;
+    var subForfait      = 0;
+    var _FORFAITS_C     = ['ERP', 'Frais déplacement'];
+    var _PRELEV_C       = ['Prélèvement Amiante', 'Prélèvement Plomb'];
     card.querySelectorAll('.ag-sp-diag-item').forEach(function(el) {
       var nom = el.getAttribute('data-nom');
       var cb  = el.querySelector('input[type="checkbox"]');
       var inp = el.querySelector('.ag-sp-prix');
       var val = parseFloat(inp ? inp.value : 0) || 0;
       tarifsMan[nom] = val;
+      // Collecter la quantité de prélèvements si applicable
+      if (_PRELEV_C.indexOf(nom) !== -1) {
+        var qtePrelevInp = el.querySelector('.ag-sp-qte-prelev');
+        prelevementsQte[nom] = Math.max(1, parseInt(qtePrelevInp ? qtePrelevInp.value : 1) || 1);
+      }
       if (cb && cb.checked) {
         diags.push(nom);
-        if (_FORFAITS_C.indexOf(nom) !== -1) { subForfait += val; }
-        else                                 { subParBien += val; }
+        if (_FORFAITS_C.indexOf(nom) !== -1) {
+          subForfait += val;
+        } else if (_PRELEV_C.indexOf(nom) !== -1) {
+          subParBien += val * (prelevementsQte[nom] || 1);
+        } else {
+          subParBien += val;
+        }
       }
     });
 
@@ -1208,17 +1338,18 @@ function _collectAgentLotsFromDOM() {
     var totalHt   = manuel > 0 ? manuel : calcTotal;
 
     lots.push({
-      label:           label,
-      adresse:         adresse,
-      bien_adresse:    adresse,
-      typeBien:        typeBien,
-      surface:         surface,
-      periode:         periode,
-      quantite:        qte,
-      diagnostics:     diags,
-      tarifs_manuels:  tarifsMan,
-      remise:          remise,
-      total_manuel_ht: manuel > 0 ? manuel : 0,
+      label:            label,
+      adresse:          adresse,
+      bien_adresse:     adresse,
+      typeBien:         typeBien,
+      surface:          surface,
+      periode:          periode,
+      quantite:         qte,
+      diagnostics:      diags,
+      tarifs_manuels:   tarifsMan,
+      prelevements_qte: prelevementsQte,
+      remise:           remise,
+      total_manuel_ht:  manuel > 0 ? manuel : 0,
       total_ht:        totalHt
     });
   }
