@@ -698,8 +698,8 @@ function exporterProfilAgent() {
         rib_iban:            profil.rib_iban            || '',
         rib_bic:             profil.rib_bic             || '',
         rib_banque:          profil.rib_banque          || '',
-        // Mentions légales et assurance
-        mentions_legales:    profil.mentions_legales    || '',
+        // Mentions légales et assurance (ne pas exporter si vide — laisser le défaut s'appliquer côté agent)
+        mentions_legales:    profil.mentions_legales    || undefined,
         num_assurance:       profil.num_assurance       || '',
         // Certification
         num_certif:          profil.num_certif          || '',
@@ -718,7 +718,11 @@ function exporterProfilAgent() {
         // Signature numérique
         signature:           profil.signature           || ''
       },
-      tarifs: tarifs
+      tarifs: tarifs,
+      docs_reglementaires: (function() {
+        try { return JSON.parse(localStorage.getItem('dd_docs_reglementaires') || '{}'); }
+        catch(e) { return {}; }
+      })()
     };
 
     var json    = JSON.stringify(payload, null, 2);
