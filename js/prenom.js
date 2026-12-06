@@ -31,7 +31,7 @@ function savePrenom() {
 function updateBonjourMessage() {
   var el = document.getElementById('bonjour-msg');
   if (el && userPrenom) {
-    el.textContent = 'Bonjour ' + userPrenom + ' 👋';
+    el.textContent = 'Bonjour ' + userPrenom;
     el.style.display = 'block';
   }
 }
